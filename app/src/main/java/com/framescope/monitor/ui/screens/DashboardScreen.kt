@@ -317,11 +317,12 @@ fun DashboardScreen(
 
             item {
                 LiveMetricCards(
-                    fps = if (measuring) fps else FpsState(),
+                    fps = if (measuring && !selfForeground) fps else FpsState(),
                     system = liveSystem,
                     history = liveHistory,
                     threshold = threshold,
-                    metrics = liveMetrics
+                    metrics = liveMetrics,
+                    standby = selfForeground
                 )
             }
 

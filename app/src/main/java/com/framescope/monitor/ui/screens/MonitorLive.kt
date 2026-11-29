@@ -113,6 +113,7 @@ fun LiveMetricCards(
     history: LiveHistory,
     threshold: Int,
     metrics: List<DashboardMetric>,
+    standby: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (metrics.isEmpty()) {
@@ -152,7 +153,7 @@ fun LiveMetricCards(
         }
 
         if (missing.isNotEmpty()) {
-            UnavailableMetrics(missing, fps, system)
+            UnavailableMetrics(missing, fps, system, standby)
         }
     }
 }
@@ -167,7 +168,8 @@ fun LiveMetricCards(
 private fun UnavailableMetrics(
     metrics: List<DashboardMetric>,
     fps: FpsState,
-    system: SystemMetrics
+    system: SystemMetrics,
+    standby: Boolean
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
@@ -187,7 +189,11 @@ private fun UnavailableMetrics(
         Spacer(Modifier.width(Space.sm))
         Text(
             text = metrics.joinToString(" · ") { metric ->
-                val reason = availabilityLabel(metricAvailability(metric, fps, system))
+                val reason = if (standby && metric == DashboardMetric.FPS) {
+                    "standby (switch to an app or game)"
+                } else {
+                    availabilityLabel(metricAvailability(metric, fps, system))
+                }
                 "${metricLabel(metric)} — $reason"
             },
             style = MaterialTheme.typography.labelSmall,

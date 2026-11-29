@@ -31,7 +31,7 @@ internal fun panelRateLabel(maxHz: Float?, nowHz: Float?): String {
  * report, where it belongs.
  */
 internal fun pillFrameTimeText(frameTimeMs: Float, valid: Boolean): String {
-    if (!valid) return "--"
+    if (!valid) return "-- ms"
     return "%.1f ms".format(frameTimeMs)
 }
 

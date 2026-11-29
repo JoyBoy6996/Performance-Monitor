@@ -1,0 +1,293 @@
+package com.framescope.monitor.daemon
+
+import com.framescope.monitor.metrics.LayerKind
+import com.framescope.monitor.metrics.classifyLayer
+import com.framescope.monitor.metrics.computeFrameStats
+import com.framescope.monitor.metrics.layerNamesFor
+import com.framescope.monitor.metrics.parseLayerLatencies
+import com.framescope.monitor.metrics.surfaceLayerName
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Real hardware reads for the UID 2000 daemon.
+ *
+ * Everything here runs as shell inside the daemon process, outside the app's
+ * sandbox. No value is invented: a path that cannot be read stays null.
+ */
+/** A source of real frames; the server only serialises what it is given. */
+internal interface TelemetrySource {
+    fun collect(): DaemonFrame
+}
+
+internal class DaemonTelemetry : TelemetrySource {
+    private val fpsCollector = DaemonFpsCollector()
+    private var previousCpu = emptyMap<Int, Pair<Long, Long>>()
+
+    override fun collect(): DaemonFrame {
+        val pkg = foregroundPackage()
+        val fps = fpsCollector.sample(pkg)
+        val cpu = cpuLoads()
+        return DaemonFrame(
+            timestampMs = System.currentTimeMillis(),
+            foregroundPackage = pkg,
+            fps = fps?.first,
+            frameTimeMs = fps?.second,
+            cpuPercent = cpu.first,
+            coreLoads = cpu.second,
+            coreFreqMHz = coreFrequencies(cpu.second.size),
+            gpuPercent = gpuPercent(),
+            gpuFreqMHz = gpuFrequencyMHz(),
+            thermalMaxC = thermalMaxC(),
+            batteryPowerW = batteryPowerWatts(),
+            ramPercent = ramPercent(),
+            topThreads = if (pkg.isNullOrBlank()) emptyList() else topThreads(pkg)
+        )
+    }
+
+    /** The app actually on screen, from two shell answers that can disagree. */
+    internal fun foregroundPackage(): String? {
+        val output = shell(
+            "sh", "-c",
+            "dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -n 2; " +
+                "dumpsys window displays | grep mCurrentFocus | head -n 1"
+        )
+        return PACKAGE_RE.findAll(output)
+            .map { it.groupValues[1] }
+            .firstOrNull { it.contains('.') && !it.startsWith("com.android.systemui") }
+    }
+
+    private fun cpuLoads(): Pair<Float?, List<Float?>> {
+        val lines = File("/proc/stat").readLines().filter { CPU_LINE.matches(it) }
+        val current = mutableMapOf<Int, Pair<Long, Long>>()
+        val loads = mutableListOf<Float?>()
+        var totalIdle = 0L
+        var totalAll = 0L
+        var haveDelta = false
+        lines.forEach { line ->
+            val fields = line.split(Regex("\\s+"))
+            val core = fields[0].removePrefix("cpu").toIntOrNull() ?: return@forEach
+            val values = fields.drop(1).mapNotNull { it.toLongOrNull() }
+            if (values.size < 5) return@forEach
+            val idle = values[4] + values.getOrElse(5) { 0L }
+            val total = values.sum()
+            current[core] = idle to total
+            val previous = previousCpu[core]
+            val load = if (previous != null && total > previous.second) {
+                val idleDelta = idle - previous.first
+                val totalDelta = total - previous.second
+                totalIdle += idleDelta
+                totalAll += totalDelta
+                haveDelta = true
+                (100.0 * (1.0 - idleDelta.toDouble() / totalDelta)).toFloat().coerceIn(0f, 100f)
+            } else null
+            loads += load
+        }
+        previousCpu = current
+        val total = if (haveDelta && totalAll > 0L) {
+            (100.0 * (1.0 - totalIdle.toDouble() / totalAll)).toFloat().coerceIn(0f, 100f)
+        } else null
+        return total to loads
+    }
+
+    private fun coreFrequencies(count: Int): List<Int?> = (0 until count).map { core ->
+        readInt("/sys/devices/system/cpu/cpu$core/cpufreq/scaling_cur_freq")
+    }
+
+    private fun gpuPercent(): Float? {
+        readText("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage")
+            ?.toFloatOrNull()?.takeIf { it in 0f..100f }?.let { return it }
+        val busy = readText("/sys/class/kgsl/kgsl-3d0/gpubusy")?.split(Regex("\\s+"))
+        if (busy != null && busy.size >= 2) {
+            val used = busy[0].toFloatOrNull()
+            val total = busy[1].toFloatOrNull()
+            if (used != null && total != null && total > 0f) {
+                return (used * 100f / total).coerceIn(0f, 100f)
+            }
+        }
+        return listOf(
+            "/sys/devices/platform/mali-t760/devfreq/device/busy_percent",
+            "/sys/class/devfreq/mali/busy_percent"
+        ).firstNotNullOfOrNull { path -> readText(path)?.toFloatOrNull() }
+    }
+
+    private fun gpuFrequencyMHz(): Int? {
+        val khz = listOf(
+            "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
+            "/sys/class/kgsl/kgsl-3d0/clock",
+            "/sys/class/devfreq/mali/cur_freq"
+        ).firstNotNullOfOrNull { path -> readInt(path) } ?: return null
+        return if (khz >= 10_000) khz / 1_000 else khz
+    }
+
+    private fun thermalMaxC(): Float? {
+        val zones = File("/sys/class/thermal").listFiles().orEmpty()
+        return zones.filter { it.name.startsWith("thermal_zone") }
+            .mapNotNull { File(it, "temp").readTextOrNull()?.toFloatOrNull() }
+            .map { if (it > 1_000f) it / 1_000f else it }
+            .filter { it in 0f..110f }
+            .maxOrNull()
+    }
+
+    private fun batteryPowerWatts(): Float? {
+        val current = readDouble("/sys/class/power_supply/battery/current_now") ?: return null
+        val voltage = readDouble("/sys/class/power_supply/battery/voltage_now") ?: return null
+        val watts = (current * voltage / 1_000_000_000_000.0).toFloat()
+        return if (watts in 0f..100f) watts else (watts * 1_000_000f).takeIf { it in 0f..100f }
+    }
+
+    private fun ramPercent(): Int? {
+        val lines = File("/proc/meminfo").readLines()
+        val total = lines.firstNotNullOfOrNull { it.readKb("MemTotal") }
+        val available = lines.firstNotNullOfOrNull { it.readKb("MemAvailable") }
+        return if (total != null && available != null && total > 0L) {
+            (100L * (total - available) / total).toInt().coerceIn(0, 100)
+        } else null
+    }
+
+    /** Real threads of the app in front, for the session's Top threads table. */
+    internal fun topThreads(pkg: String): List<DaemonThread> {
+        val pid = shell("pidof", pkg).trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
+            ?: return emptyList()
+        return shell("sh", "-c", "ps -T -p $pid -o pcpu,comm | tail -n +2")
+            .lines().mapNotNull { line ->
+                val fields = line.trim().split(Regex("\\s+"), limit = 2)
+                val percent = fields.getOrNull(0)?.toFloatOrNull() ?: return@mapNotNull null
+                val name = fields.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                DaemonThread(name, percent.coerceIn(0f, 100f))
+            }.sortedByDescending { it.percent }.take(8)
+    }
+
+    private fun readText(path: String): String? = File(path).readTextOrNull()?.trim()?.takeIf { it.isNotBlank() }
+
+    private fun readInt(path: String): Int? = readText(path)?.toIntOrNull()
+
+    private fun readDouble(path: String): Double? = readText(path)?.toDoubleOrNull()
+
+    private fun String.readKb(label: String): Long? =
+        takeIf { startsWith("$label:") }
+            ?.substringAfter(':').trim().split(Regex("\\s+")).firstOrNull()?.toLongOrNull()
+
+    private fun File.readTextOrNull(): String? = runCatching { readText() }.getOrNull()
+
+    private fun shell(vararg command: String): String = runCatching {
+        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+        val text = process.inputStream.bufferedReader().use { it.readText() }
+        if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+        text
+    }.getOrDefault("")
+
+    companion object {
+        private val PACKAGE_RE = Regex("""(?:[A-Za-z0-9_]+\.)+[A-Za-z0-9_]+(?=/)""")
+        private val CPU_LINE = Regex("""cpu\d+\s+.*""")
+    }
+}
+
+/**
+ * Cached SurfaceFlinger layer for one foreground app.
+ *
+ * `--list` is expensive during a match. It is asked once for an app and only
+ * repeated when the cached layer stops presenting for two ticks.
+ */
+internal class DaemonFpsCollector {
+    private var packageName: String? = null
+    private var candidates: List<String> = emptyList()
+    private var candidateIndex = 0
+    private var idleTicks = 0
+    private var lastPresentNs = Long.MIN_VALUE
+    private var lastFrames = -1L
+    private var lastFramesAtMs = 0L
+
+    fun sample(pkg: String?): Pair<Float, Float>? {
+        if (pkg.isNullOrBlank()) return null
+        if (pkg != packageName) {
+            packageName = pkg
+            candidates = emptyList()
+            candidateIndex = 0
+            idleTicks = 0
+            lastPresentNs = Long.MIN_VALUE
+            lastFrames = -1L
+        }
+
+        // `--list` is the expensive call. It is made once for an app, and again
+        // only after every cached SurfaceView / VRI layer has been idle twice.
+        if (candidates.isEmpty()) {
+            val list = shell("dumpsys", "SurfaceFlinger", "--list")
+            candidates = layerNamesFor(list, pkg, ownLimit = 8, newestLimit = 0)
+                .map(::surfaceLayerName)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sortedByDescending { classifyLayer(it) == LayerKind.SURFACE_VIEW }
+            candidateIndex = 0
+            idleTicks = 0
+            lastPresentNs = Long.MIN_VALUE
+            if (candidates.isEmpty()) return globalFrames()
+        }
+
+        if (candidateIndex < candidates.size) {
+            val name = candidates[candidateIndex]
+            val presents = latencies(name)
+            // The latency dump is a rolling ring buffer. A frame is new only
+            // when its present timestamp is strictly after the one we saw.
+            val fresh = if (lastPresentNs == Long.MIN_VALUE) {
+                presents
+            } else {
+                presents.filter { it > lastPresentNs }
+            }
+            if (fresh.size >= MIN_PRESENTS) {
+                val stats = computeFrameStats(fresh.zipWithNext { a, b -> b - a })
+                if (stats != null && stats.fps in 20f..500f) {
+                    lastPresentNs = fresh.last()
+                    idleTicks = 0
+                    return stats.fps to (1000f / stats.fps)
+                }
+            }
+            idleTicks++
+            if (idleTicks >= 2) {
+                // Try VRI (or the next SurfaceView) before abandoning the app.
+                candidateIndex++
+                idleTicks = 0
+                lastPresentNs = Long.MIN_VALUE
+            }
+        }
+
+        // No layer of this app presents frames: the BGMI lobby is still drawing
+        // through the display, and the device-wide counter is the live rate.
+        if (candidateIndex >= candidates.size) {
+            candidates = emptyList()
+            return globalFrames()
+        }
+        return null
+    }
+
+    private fun latencies(name: String): List<Long> {
+        val dump = shell("dumpsys", "SurfaceFlinger", "--latency", name)
+        return parseLayerLatencies("@@@$name\n$dump").firstOrNull()?.presents.orEmpty()
+    }
+
+    /** The device-wide counter is the lobby fallback when no layer presents. */
+    private fun globalFrames(): Pair<Float, Float>? {
+        val dump = shell("dumpsys", "SurfaceFlinger", "--timestats", "-dump")
+        val frames = FRAMES_RE.find(dump)?.groupValues?.get(1)?.toLongOrNull() ?: return null
+        val now = System.currentTimeMillis()
+        val previous = lastFrames
+        val since = now - lastFramesAtMs
+        lastFrames = frames
+        lastFramesAtMs = now
+        if (previous < 0L || frames < previous || since !in 500L..3_000L) return null
+        val fps = (frames - previous) * 1_000f / since
+        return fps.takeIf { it in 20f..500f }?.let { it to (1000f / it) }
+    }
+
+    private fun shell(vararg command: String): String = runCatching {
+        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+        val text = process.inputStream.bufferedReader().use { it.readText() }
+        if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+        text
+    }.getOrDefault("")
+
+    companion object {
+        private const val MIN_PRESENTS = 8
+        private val FRAMES_RE = Regex("""totalFrames\s*=\s*(\d+)""")
+    }
+}

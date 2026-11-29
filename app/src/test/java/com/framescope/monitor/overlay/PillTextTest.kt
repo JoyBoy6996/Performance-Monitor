@@ -29,7 +29,7 @@ class PillTextTest {
 
     @Test
     fun `a missing reading shows the idle marker`() {
-        assertEquals("--", pillFrameTimeText(0f, false))
+        assertEquals("-- ms", pillFrameTimeText(0f, false))
     }
 
     @Test

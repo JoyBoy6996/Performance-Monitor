@@ -3,7 +3,11 @@ package com.framescope.monitor.metrics
 import android.content.Context
 import com.framescope.monitor.core.AppSettings
 import com.framescope.monitor.core.CpuGroupMetric
+import com.framescope.monitor.daemon.DaemonFrame
+import com.framescope.monitor.daemon.DaemonMetricsClient
 import android.os.SystemClock
+import com.framescope.monitor.core.FPS_SAMPLE_STALE_MS
+import com.framescope.monitor.core.FpsSourceKind
 import com.framescope.monitor.core.FpsState
 import com.framescope.monitor.core.LiveHistory
 import com.framescope.monitor.core.LiveStats
@@ -49,11 +53,19 @@ import kotlinx.coroutines.launch
 class MetricsEngine(
     private val hub: ShellHub,
     private val settings: AppSettings,
-    private val store: SessionStore
+    private val store: SessionStore,
+    private val daemonClient: DaemonMetricsClient? = null
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fpsSampler = FpsSampler(hub)
+
+    /**
+     * The newest frame from the UID 2000 daemon, when it is connected.
+     * Basic mode keeps working when this stays null.
+     */
+    @Volatile
+    private var daemonFrame: DaemonFrame? = null
 
     /**
      * The readings the app takes by itself, without a privileged shell.
@@ -109,7 +121,15 @@ class MetricsEngine(
 
     private var nativeCollectors: NativeCollectors? = null
 
-    val fps: StateFlow<FpsState> = fpsSampler.state
+    /**
+     * The frame rate the UI reads.
+     *
+     * Basic mode mirrors the sampler's own state; connected daemon mode publishes
+     * the shell frame here. Without this, the daemon could feed a session while
+     * the pill kept showing whatever the Basic sampler last wrote.
+     */
+    private val _fps = MutableStateFlow(FpsState())
+    val fps: StateFlow<FpsState> = _fps.asStateFlow()
 
     private val _system = MutableStateFlow(SystemMetrics())
     val system: StateFlow<SystemMetrics> = _system.asStateFlow()
@@ -294,6 +314,26 @@ class MetricsEngine(
         }
     }
 
+    /** Turns one authenticated daemon frame into the same state the UI already reads. */
+    private fun daemonFpsState(frame: DaemonFrame): FpsState? {
+        val fps = frame.fps?.takeIf { it.isFinite() && it > 0f } ?: return null
+        val frameTime = frame.frameTimeMs?.takeIf { it.isFinite() && it > 0f } ?: (1_000f / fps)
+        val age = (System.currentTimeMillis() - frame.timestampMs).coerceAtLeast(0L)
+        return FpsState(
+            fps = fps,
+            frameTimeMs = frameTime,
+            source = "UID 2000 shell daemon",
+            surface = "UID 2000 shell daemon",
+            valid = true,
+            availability = MetricAvailability.AVAILABLE,
+            measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos(),
+            sampleAgeMs = age,
+            measurementWindowMs = 400L,
+            sourceKind = FpsSourceKind.SURFACE_FLAINGER_LATENCY,
+            appPackage = frame.foregroundPackage
+        )
+    }
+
     /**
      * The frame rate loop.
      *
@@ -304,6 +344,17 @@ class MetricsEngine(
         while (scope.isActive) {
             val started = System.nanoTime()
             val enabled = settings.measurementEnabled.value
+
+            // A connected UID 2000 daemon is the primary source. A frame older
+            // than the shared freshness window is not a live reading, so the
+            // fixed Basic sampler takes over instead of showing a stale number.
+            val daemonLive = daemonClient?.takeIf { it.connected.value }?.frame?.value
+                ?.takeIf { System.currentTimeMillis() - it.timestampMs <= FPS_SAMPLE_STALE_MS }
+            daemonFrame = daemonLive
+            // The daemon can still report Qstats' own window. That is standby,
+            // not a game: the pill must clear the same way Basic mode does.
+            val daemonSelfForeground = daemonLive?.foregroundPackage ==
+                com.framescope.monitor.BuildConfig.APPLICATION_ID
 
             // The sampler decides for itself what it can read. When Shizuku is gone it
             // still finds out which app is in front and says that the frame rate needs
@@ -316,6 +367,10 @@ class MetricsEngine(
                 historyBuffer.clear()
                 _liveHistory.value = historyBuffer.snapshot()
                 null
+            } else if (daemonSelfForeground) {
+                null
+            } else if (daemonLive != null) {
+                daemonFpsState(daemonLive)
             } else {
                 try {
                     // The budget is the sum of what the sources inside need, not
@@ -336,9 +391,24 @@ class MetricsEngine(
                 }
             }
 
-            _foregroundApp.value = fpsSampler.foregroundApp
-            _screenForegroundApp.value = fpsSampler.detectedForegroundApp
-            _measuredLayer.value = fpsSampler.measuredLayer
+            // Basic mode keeps the sampler's own published state; daemon mode
+            // writes its shell frame here so the pill and Monitor see it too.
+            _fps.value = if (daemonLive != null) {
+                fpsState ?: FpsState()
+            } else {
+                fpsSampler.state.value
+            }
+
+            if (daemonLive != null) {
+                val packageInFront = daemonLive.foregroundPackage
+                _foregroundApp.value = packageInFront ?: fpsSampler.foregroundApp
+                _screenForegroundApp.value = packageInFront ?: fpsSampler.detectedForegroundApp
+                _measuredLayer.value = "UID 2000 shell daemon"
+            } else {
+                _foregroundApp.value = fpsSampler.foregroundApp
+                _screenForegroundApp.value = fpsSampler.detectedForegroundApp
+                _measuredLayer.value = fpsSampler.measuredLayer
+            }
 
             followAppIntoGame()
 
@@ -588,33 +658,58 @@ class MetricsEngine(
                 }
             }
         }
+        // The daemon is the primary shell source when it is connected. Every
+        // field it cannot read falls through to the fixed Basic path.
+        val daemon = daemonFrame?.takeIf { daemonClient?.connected?.value == true }
+        if (daemon != null) {
+            listOfNotNull(
+                SystemMetric.CPU_PERCENT.takeIf { daemon.cpuPercent != null },
+                SystemMetric.GPU_PERCENT.takeIf { daemon.gpuPercent != null },
+                SystemMetric.GPU_FREQ_MHZ.takeIf { daemon.gpuFreqMHz != null },
+                SystemMetric.THERMAL_MAX_C.takeIf { daemon.thermalMaxC != null },
+                SystemMetric.POWER_WATTS.takeIf { daemon.batteryPowerW != null },
+                SystemMetric.RAM_PERCENT.takeIf { daemon.ramPercent != null },
+                SystemMetric.CPU_CORES.takeIf { daemon.coreLoads.any { it != null } },
+                SystemMetric.THREAD_LOAD.takeIf { daemon.topThreads.isNotEmpty() }
+            ).forEach { metric ->
+                availability[metric] = MetricAvailability.AVAILABLE
+                sources[metric] = "UID 2000 shell daemon"
+            }
+        }
         val basicStart = basicStart
         val merged = SystemMetrics(
-            cpuPercent = cpuPercent ?: basic?.cpuPercent,
+            cpuPercent = daemon?.cpuPercent ?: cpuPercent ?: basic?.cpuPercent,
             cpuFreqMHz = privileged.cpuFreqMHz ?: basic?.cpuFreqMhz,
             gpuName = privileged.gpuName,
-            gpuFreqMHz = privileged.gpuFreqMHz ?: basic?.gpuClockMhz,
+            gpuFreqMHz = daemon?.gpuFreqMHz ?: privileged.gpuFreqMHz ?: basic?.gpuClockMhz,
             batteryLevel = native.batteryLevel,
             batteryTempC = native.batteryTempC,
-            powerWatts = native.powerWatts,
+            powerWatts = daemon?.batteryPowerW ?: native.powerWatts,
             ramUsedGb = native.ramUsedGb,
             ramTotalGb = native.ramTotalGb,
-            ramPercent = native.ramPercent,
+            ramPercent = daemon?.ramPercent ?: native.ramPercent,
             batteryCurrentMa = native.batteryCurrentMa,
             batteryVoltageMv = native.batteryVoltageMv,
             batteryCycles = native.batteryCycles,
-            thermalMaxC = privileged.thermalMaxC ?: basic?.cpuTempC,
+            thermalMaxC = daemon?.thermalMaxC ?: privileged.thermalMaxC ?: basic?.cpuTempC,
             cpuTempC = privileged.cpuTempC ?: basic?.cpuTempC,
-            gpuPercent = privileged.gpuPercent ?: basic?.gpuPercent,
+            gpuPercent = daemon?.gpuPercent ?: privileged.gpuPercent ?: basic?.gpuPercent,
             cpuGroups = mergedCpuGroups(privileged.cpuGroups, basic, basicStart),
-            cpuCoreLoadPct = privileged.cpuCoreLoadPct
-                .takeIf { list -> list.any { it != null } }
-                ?: basic?.perCoreLoadPct.orEmpty(),
-            cpuCoreFreqMHz = privileged.cpuCoreFreqMHz
-                .takeIf { list -> list.any { it != null } }
-                ?: basic?.perCoreFreqMhz.orEmpty(),
+            cpuCoreLoadPct = daemon?.coreLoads
+                ?.takeIf { list -> list.any { it != null } }
+                ?: privileged.cpuCoreLoadPct
+                    .takeIf { list -> list.any { it != null } }
+                    ?: basic?.perCoreLoadPct.orEmpty(),
+            cpuCoreFreqMHz = daemon?.coreFreqMHz
+                ?.takeIf { list -> list.any { it != null } }
+                ?: privileged.cpuCoreFreqMHz
+                    .takeIf { list -> list.any { it != null } }
+                    ?: basic?.perCoreFreqMhz.orEmpty(),
             ddrFreqMHz = privileged.ddrFreqMHz,
-            threadLoads = privileged.threadLoads,
+            threadLoads = daemon?.topThreads
+                ?.map { com.framescope.monitor.core.ThreadLoad(it.name, it.percent) }
+                ?.takeIf { it.isNotEmpty() }
+                ?: privileged.threadLoads,
             thermalStatus = privileged.thermalStatus,
             platform = privileged.platform ?: basicStart?.platform,
             performanceProfile = privileged.performanceProfile ?: basicStart?.profile,
@@ -885,6 +980,7 @@ class MetricsEngine(
         val start = basicStart
         return telemetryModeLine(
             shizukuActive = privileged,
+            daemonActive = daemonClient?.connected?.value == true,
             platform = start?.platform,
             clusters = start?.clusters?.map { it.name }.orEmpty()
         )

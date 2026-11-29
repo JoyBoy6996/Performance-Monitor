@@ -3,8 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Local ADB bridge connects to 127.0.0.1; Android still needs INTERNET. -->
+    <!-- Local ADB bridge, mDNS discovery and the loopback telemetry socket. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -40,6 +41,11 @@
         <!-- Required by Shizuku: this is how the Shizuku server hands its
              binder to FrameScope. Without it Shizuku.pingBinder() is always
              false and the Shizuku UserService cannot be connected. -->
+        <!-- The pairing notification's reply box delivers the 6-digit code here. -->
+        <receiver
+            android:name=".adb.PairReplyReceiver"
+            android:exported="false" />
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

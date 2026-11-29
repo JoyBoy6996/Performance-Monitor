@@ -1,7 +1,13 @@
 package com.framescope.monitor.core
 
-/** A frame sample older than this is no longer a live reading. */
-const val FPS_SAMPLE_STALE_MS = 2_000L
+/**
+ * A frame sample older than this is no longer a live reading.
+ *
+ * A missed poll is not proof the screen stopped drawing. While the same app is in
+ * front, a real reading is held for a few failed polls and up to this age; the
+ * foreground changing or Qstats taking the screen clears it at once.
+ */
+const val FPS_SAMPLE_STALE_MS = 4_500L
 
 /** Live frame-rate state, refreshed a few times per second. */
 data class FpsState(

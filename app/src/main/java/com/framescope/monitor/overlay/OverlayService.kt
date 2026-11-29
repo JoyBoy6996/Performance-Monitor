@@ -25,6 +25,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.framescope.monitor.BuildConfig
 import com.framescope.monitor.FrameScopeApp
 import com.framescope.monitor.MainActivity
 import com.framescope.monitor.R
@@ -42,6 +43,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/** The inputs that decide what the floating window shows on this poll. */
+private data class OverlayInputs(
+    val fps: FpsState,
+    val system: SystemMetrics,
+    val protected: Boolean,
+    val screen: String?
+)
 
 /**
  * Floating telemetry overlay that displays real-time FPS and system stats on top of any app.
@@ -238,7 +247,7 @@ class OverlayService : Service() {
         unitText = OverlayViews.label(this, "FPS", Color.parseColor("#94A3B8")).apply {
             textSize = 9f * currentScale
         }
-        frameText = OverlayViews.value(this, "", Color.parseColor("#CBD5E1"), 11f * currentScale)
+        frameText = OverlayViews.value(this, "-- ms", Color.parseColor("#CBD5E1"), 11f * currentScale)
 
         layout.addView(recText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -525,18 +534,25 @@ class OverlayService : Service() {
         val settings = app.container.settings
 
         scope.launch {
-            combine(engine.fps, engine.system, engine.protectedForeground) { fps, system, protected ->
-                Triple(fps, system, protected)
-            }.collect { (fps, system, protected) ->
-                if (protected) {
-                    root?.visibility = View.GONE
-                    return@collect
-                } else {
-                    root?.visibility = View.VISIBLE
-                }
+            combine(
+                engine.fps,
+                engine.system,
+                engine.protectedForeground,
+                engine.screenForegroundApp
+            ) { fps, system, protected, screen -> OverlayInputs(fps, system, protected, screen) }
+                .collect { (fps, system, protected, screen) ->
+                    if (protected) {
+                        root?.visibility = View.GONE
+                        return@collect
+                    } else {
+                        root?.visibility = View.VISIBLE
+                    }
 
-                updateValues(fps, system, settings)
-            }
+                    // Qstats on screen is standby for the pill too, even when an
+                    // overlay focus still names the game behind it.
+                    val shown = if (screen == BuildConfig.APPLICATION_ID) FpsState() else fps
+                    updateValues(shown, system, settings)
+                }
         }
 
         // Rebuild only when structure or text size changes (style, rows, scale).
@@ -615,9 +631,10 @@ class OverlayService : Service() {
         // reading; how long ago it was taken is a detail of the measurement,
         // not of the game, and it kept appearing in the middle of a run.
 
-        // The pill follows the monitor's state. A cached number from a previous
-        // poll is never held: "No signal", warming up, no provider and a stale
-        // sample all show "--" here at the same moment they clear the dashboard.
+        // The pill follows the monitor's state. The sampler may carry a reading
+        // through a couple of missed polls of the same app, but a real "No
+        // signal", warming up, no provider or stale sample clears it here at the
+        // same moment it clears the dashboard.
         val idle = fpsShouldBeIdle(fpsState)
         fpsText?.text = if (idle) "--" else "%.1f".format(fpsVal)
         fpsText?.setTextColor(

@@ -80,6 +80,14 @@ class AppSettings(context: Context) {
      */
     val setupCompleted = Pref(sp, "setup_completed", false)
 
+    /**
+     * The phone stays paired to Qstats' own ADB key after the first Wireless
+     * Debugging setup. A reboot only needs "Start Daemon", never a new pairing.
+     */
+    val daemonPaired = Pref(sp, "daemon_paired", false)
+    val daemonPort = Pref(sp, "daemon_port", 27910)
+    val daemonToken = Pref(sp, "daemon_token", "")
+
     val overlayEnabled = Pref(sp, "overlay_enabled", false)
     val overlayStyle = Pref(sp, "overlay_style", OverlayStyle.CLASSIC.name)
     val overlayRows = Pref(sp, "overlay_rows", "FPS,FRAME,CPU,GPU,TEMP,HEAT,BAT,MEM")

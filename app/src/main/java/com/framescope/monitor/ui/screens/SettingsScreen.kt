@@ -1,9 +1,11 @@
 package com.framescope.monitor.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
@@ -29,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,13 +49,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.framescope.monitor.AppContainer
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.framescope.monitor.adb.DaemonSetupState
 import com.framescope.monitor.core.Backup
 import com.framescope.monitor.core.ProtectedApps
 import com.framescope.monitor.core.ThemeMode
+import com.framescope.monitor.daemon.shellModeFor
+import com.framescope.monitor.daemon.shellModeLabel
 import com.framescope.monitor.shell.AccessState
 import com.framescope.monitor.shell.AdbAuthState
 import com.framescope.monitor.ui.FrameScopeScreen
@@ -132,6 +141,25 @@ fun SettingsScreen(
         status.shellSource == "Shizuku"
     val dumpActive = status.state == AccessState.READY &&
         status.shellSource == "App shell (DUMP)"
+    val daemonState by container.daemon.state.collectAsState()
+    val daemonMessage by container.daemon.message.collectAsState()
+    val daemonConnected by container.daemonClient.connected.collectAsState()
+    val daemonPaired by settings.daemonPaired.flow.collectAsState()
+    var manualPairingPort by remember { mutableStateOf("") }
+    var manualConnectPort by remember { mutableStateOf("") }
+    val pairingPort = manualPairingPort.toIntOrNull()?.takeIf { it in 1024..65535 }
+    val connectPort = manualConnectPort.toIntOrNull()?.takeIf { it in 1024..65535 }
+    val portValueInvalid = (manualPairingPort.isNotBlank() && pairingPort == null) ||
+        (manualConnectPort.isNotBlank() && connectPort == null)
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            container.daemon.beginPairing(pairingPort)
+        } else {
+            connectMessage = "Notifications are needed for the pairing reply box."
+        }
+    }
     // The other ways to get a shell are folded away when the app already has
     // one, and opened when it does not.
     var showAlternativeSetup by remember(dumpActive) { mutableStateOf(!dumpActive) }
@@ -253,6 +281,113 @@ fun SettingsScreen(
         }
 
         item { SectionHeader("Permissions & Shell Access") }
+
+        // The on-phone upgrade. It is optional: with no daemon the fixed Basic
+        // path below keeps working exactly as before.
+        item {
+            Panel(contentPadding = 0.dp) {
+                SettingRow(
+                    title = "Shell Daemon (No PC)",
+                    supporting = when {
+                        daemonConnected ->
+                            "Active · UID 2000. Wireless Debugging and Wi-Fi can be turned off now."
+                        daemonPaired ->
+                            "Paired · Ready to Start. Tap Start Daemon after a reboot — no re-pairing."
+                        else ->
+                            "Pair once with Wireless Debugging on this phone. No PC, no Shizuku, no root."
+                    },
+                    trailing = {
+                        StatusPill(
+                            text = when {
+                                daemonConnected -> "Active · UID 2000"
+                                daemonState == DaemonSetupState.WAITING_FOR_CODE -> "Waiting for code"
+                                daemonState == DaemonSetupState.CONNECTING ||
+                                    daemonState == DaemonSetupState.DISCOVERING ||
+                                    daemonState == DaemonSetupState.PAIRING -> "Starting"
+                                daemonPaired -> "Paired"
+                                else -> "Not paired"
+                            },
+                            color = if (daemonConnected || daemonPaired) {
+                                MaterialTheme.status.good
+                            } else {
+                                MaterialTheme.status.warn
+                            }
+                        )
+                    }
+                )
+                PanelDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Space.lg),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                container.daemon.beginPairing(pairingPort)
+                            }
+                        }
+                    ) {
+                        Text(if (daemonPaired) "Re-pair" else "Pair via Wireless Debugging")
+                    }
+                    OutlinedButton(onClick = { container.daemon.startDaemon(connectPort) }) {
+                        Text("Start Daemon")
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Space.lg)
+                ) {
+                    OutlinedTextField(
+                        value = manualPairingPort,
+                        onValueChange = { manualPairingPort = it },
+                        label = { Text("Pairing port (optional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = manualConnectPort,
+                        onValueChange = { manualConnectPort = it },
+                        label = { Text("Connect port (optional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (portValueInvalid) {
+                        Text(
+                            text = "Use a port between 1024 and 65535.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                val mode = shellModeLabel(shellModeFor(daemonConnected))
+                Text(
+                    text = mode,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.sm)
+                )
+                if (daemonMessage.isNotBlank()) {
+                    Text(
+                        text = daemonMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.sm)
+                    )
+                }
+            }
+        }
 
         // One status at the top of the section. Five cards each with their own
         // badge said five different things about the same question: does the

@@ -308,7 +308,8 @@ fun classifyLayer(name: String): LayerKind {
             lower.contains("navigationbar") || lower.contains("statusbar") ||
             lower.contains("colorlayer") || lower.contains("colorspace") ->
             LayerKind.SYSTEM
-        lower.contains("surfaceview") || lower.contains("blast") || lower.contains("surfacetexture") ->
+        lower.contains("surfaceview") || lower.contains("blast") ||
+            lower.contains("surfacetexture") || lower.startsWith("vri-") ->
             LayerKind.SURFACE_VIEW
         lower.contains("window{") || lower.contains("activityrecord") ->
             LayerKind.WINDOW

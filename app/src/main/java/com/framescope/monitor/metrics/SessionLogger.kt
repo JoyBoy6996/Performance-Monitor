@@ -12,11 +12,38 @@ import com.framescope.monitor.core.SystemMetrics
 import com.framescope.monitor.core.deviceTemperatureC
 import com.framescope.monitor.core.finiteOrNull
 import com.framescope.monitor.core.plausibleTempC
-import com.framescope.monitor.core.steadyWindow
 import java.util.UUID
 
 /** A chip/SoC sensor can legitimately read up to 110 C; battery sensors cannot. */
 private const val MAX_CHIP_TEMP_C = 110f
+
+/** A stretch longer than this between polls is a pause, not a slow second. */
+internal const val SESSION_GAP_THRESHOLD_MS = 2_000L
+
+/**
+ * The samples a session summary may judge.
+ *
+ * A reading taken just after a long poll stall describes the stall, not a slow
+ * second of the game. Sentinels and impossible frame times are dropped too, so
+ * MIN, AVG, MAX and the low percentages all see the same active run.
+ */
+internal fun activeSessionSamples(
+    samples: List<SessionSample>,
+    gapThresholdMs: Long = SESSION_GAP_THRESHOLD_MS
+): List<SessionSample> = samples.filterIndexed { index, sample ->
+    val fpsOk = sample.fps > 0f && sample.fps < 500f
+    val frameTimeOk = sample.frameTimeMs > 0f && sample.frameTimeMs <= 250f
+    val gapOk = index == 0 || sample.timestamp - samples[index - 1].timestamp <= gapThresholdMs
+    fpsOk && frameTimeOk && gapOk
+}
+
+/** The mean of the slowest share of a session's per-second readings. */
+internal fun lowPercentOf(values: List<Float>, percent: Int): Float? {
+    val usable = values.filter { it > 0f && it < 500f }
+    if (usable.isEmpty()) return null
+    val count = ((usable.size * percent + 99) / 100).coerceAtLeast(1)
+    return usable.sorted().take(count).average().toFloat()
+}
 
 /**
  * Telemetry snapshot captured on every sampling interval during a session.
@@ -377,7 +404,9 @@ class SessionLogger(private val store: SessionStore) {
         }
         fpsState.low1PercentFps?.let { if (it > 0f && it < low1Seen) low1Seen = it }
         fpsState.low5PercentFps?.let { if (it > 0f && it < low5Seen) low5Seen = it }
-        if (frameTime > maxFrameTimeSeen) {
+        // A stalled poll is not a slow frame. It is left out of the chart and of
+        // MAX frame time, exactly as it is left out of the low percentages.
+        if (frameTime in 0f..250f && frameTime > maxFrameTimeSeen) {
             maxFrameTimeSeen = frameTime
         }
 
@@ -664,25 +693,34 @@ class SessionLogger(private val store: SessionStore) {
             return null
         }
 
-        val allFps = samples.map { it.fps }.filter { it > 0f }
-        if (allFps.isEmpty()) return null
+        // MIN, AVG, MAX, the low percentages and the frame-time chart all come
+        // from the same sanitized seconds of the run. A poll stall is a missing
+        // reading, never a 20 fps frame of a game whose slowest real second was 90.
+        val activeSamples = activeSessionSamples(samples)
+        if (activeSamples.isEmpty()) return null
 
-        val fpsSeries = secondBuckets.map { it.fps }
-        val steady = fpsSeries.steadyWindow()
-        val evaluationFps = if (steady.isNotEmpty()) steady else allFps
+        val evaluationFps = activeSamples.map { it.fps }
         val sortedFps = evaluationFps.sorted()
 
         // The average is the frames that were presented divided by the time that was
         // actually measured, not the average of the per second readings. The sampler's
         // frame counter changes meaning between sources, so the span between readings
         // is the reliable denominator for every source.
-        val avgFps = timeWeightedAverageFps(samples) ?: sortedFps.average().toFloat()
-        val maxFps = if (maxFpsSeen == 0f) sortedFps.last() else maxFpsSeen
-        val minFps = if (minFpsSeen == Float.MAX_VALUE) sortedFps.first() else minFpsSeen
+        val avgFps = timeWeightedAverageFps(activeSamples) ?: sortedFps.average().toFloat()
+        val maxFps = sortedFps.last()
+        val minFps = sortedFps.first()
 
-        // The 1% and 5% lows are the worst window of the run, taken from the frame times.
-        val low1 = if (low1Seen == Float.MAX_VALUE) sortedFps.first() else low1Seen
-        val low5 = if (low5Seen == Float.MAX_VALUE) sortedFps.first() else low5Seen
+        // The lows are the slowest share of those same seconds, not an unrelated
+        // counter from a live poll that may have included a shell stall.
+        val low1 = lowPercentOf(evaluationFps, 1) ?: minFps
+        val low5 = lowPercentOf(evaluationFps, 5) ?: minFps
+
+        // The chart keeps its place on the time axis, but a stalled second is
+        // left empty instead of drawing a 20 fps spike the summary rejects.
+        val fpsSeries = secondBuckets.map { if (it.fps > 0f && it.fps < 500f) it.fps else 0f }
+        val frameTimeSeries = secondBuckets.map {
+            if (it.frameTimeMs > 0f && it.frameTimeMs <= 250f) it.frameTimeMs else 0f
+        }
 
         val totalFrames = accumulatedFrames
         val smoothness = if (totalFrames > 0) {
@@ -695,8 +733,8 @@ class SessionLogger(private val store: SessionStore) {
                 evaluationFps.size).finiteOrNull()?.coerceIn(0f, 100f)
         } else null
 
-        val avgFrameTime = if (samples.isNotEmpty()) {
-            samples.map { it.frameTimeMs }.average().toFloat()
+        val avgFrameTime = if (activeSamples.isNotEmpty()) {
+            activeSamples.map { it.frameTimeMs }.average().toFloat()
         } else if (avgFps > 0f) 1000f / avgFps else 16.6f
 
         val maxTemp = samples.mapNotNull { it.thermalMaxC.plausibleTempC(MAX_CHIP_TEMP_C) }.maxOrNull()
@@ -710,14 +748,14 @@ class SessionLogger(private val store: SessionStore) {
 
         // Jitter is the mean change between consecutive frame times. A steady 60 fps
         // and a stuttering 60 fps have the same average but very different jitter.
-        val frameTimes = samples.map { it.frameTimeMs }.filter { it > 0f }
+        val frameTimes = activeSamples.map { it.frameTimeMs }.filter { it > 0f }
         val jitter = if (frameTimes.size >= 2) {
             (1 until frameTimes.size)
                 .map { kotlin.math.abs(frameTimes[it] - frameTimes[it - 1]) }
                 .average().toFloat()
         } else null
         // Variance describes how far the per-second rate wandered from its mean.
-        val steadyFps = secondBuckets.map { it.fps }.filter { it > 0f }
+        val steadyFps = activeSamples.map { it.fps }.filter { it > 0f }
         val variance = if (steadyFps.size >= 2) {
             val mean = steadyFps.average()
             steadyFps.map { (it - mean) * (it - mean) }.average().toFloat()
@@ -789,7 +827,7 @@ class SessionLogger(private val store: SessionStore) {
             seriesTimesMs = secondBuckets.map { it.atMs },
             cpuSeries = secondBuckets.map { it.cpuPercent },
             tempSeries = secondBuckets.map { it.tempC },
-            frameTimeSeries = secondBuckets.map { it.frameTimeMs },
+            frameTimeSeries = frameTimeSeries,
             batterySeries = secondBuckets.map { it.batteryLevel },
             longestFrameMs = maxFrameTimeSeen,
             dropSeconds = evaluationFps.count { it < targetFps },

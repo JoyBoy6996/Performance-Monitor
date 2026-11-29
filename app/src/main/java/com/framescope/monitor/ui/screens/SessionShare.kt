@@ -471,14 +471,14 @@ private class SceneReportRenderer(
             // build of the game was measured.
             val version = appVersion(context, session.appPackage)
             val name = session.appLabel.ifBlank { session.appPackage }
-            val fullName = if (version.isNullOrBlank()) name else "$name($version)"
+            val fullName = if (version.isNullOrBlank()) name else "$name ($version)"
             text(
                 fit(fullName, (x1 - x0) * 0.55f, title),
                 x0 + 120f, y0 + 8f, title
             )
             label.textAlign = Paint.Align.RIGHT
             text(stamp, x1, y0 + 8f, label)
-            text("Long: ${duration(session.durationMs)}", x1, y0 + 38f, label)
+            text("Duration: ${duration(session.durationMs)}", x1, y0 + 38f, label)
             label.textAlign = Paint.Align.LEFT
 
             val jitter = session.jitterMs?.let { value ->
@@ -626,14 +626,6 @@ private class SceneReportRenderer(
         style.textAlign = old
     }
 
-    /** "Chart Options" shares the exact title row, right-aligned like the UI. */
-    private fun chartOptions(x1: Float, baseline: Float) {
-        val old = label.textAlign
-        label.textAlign = Paint.Align.RIGHT
-        text("Chart Options", x1, baseline, label)
-        label.textAlign = old
-    }
-
     // Card 5 - the frame rate and the chip temperature. CPU load has its own
     // chart below; one legend and one TEMP footer stay on this card.
     fun fpsTemperature(session: SessionRecord) {
@@ -703,7 +695,6 @@ private class SceneReportRenderer(
     fun cpuUsage(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
             text("CPU Usage (%)", x0, y0, header)
-            chartOptions(x1, y0)
             val lines = mutableListOf(
                 ChartLine("Total", session.cpuSeries.loadWithGaps(),
                     ReportTheme.total, 0f, 100f)
@@ -728,7 +719,6 @@ private class SceneReportRenderer(
     fun cpuFrequency(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
             text("CPU Frequency (MHz)", x0, y0, header)
-            chartOptions(x1, y0)
             val allFreq = allFrequencies(session)
             val ceiling = maxOf(4000f, (allFreq.maxOrNull() ?: 0f) * 1.05f)
             val lines = session.cpuGroupNames.ifEmpty { listOf("CPU") }.mapIndexed { index, name ->
@@ -876,12 +866,9 @@ private class SceneReportRenderer(
             }
             y += 16f
 
-            text("Top threads", x0, y, header)
-            y += 34f
-            if (threadRows == 0) {
-                text("--", x0, y, label)
-                y += 30f
-            } else {
+            if (threadRows > 0) {
+                text("Top threads", x0, y, header)
+                y += 34f
                 repeat(threadRows) { index ->
                     val name = session.threadNames[index]
                     text(fit(name, (x1 - x0) * 0.7f, label), x0, y, label)
@@ -891,8 +878,8 @@ private class SceneReportRenderer(
                     body.textAlign = Paint.Align.LEFT
                     y += 30f
                 }
+                y += 20f
             }
-            y += 20f
 
             text("Shell Logs", x0, y, header)
             y += 34f

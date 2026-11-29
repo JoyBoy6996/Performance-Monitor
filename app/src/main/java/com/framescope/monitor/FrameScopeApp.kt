@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import com.framescope.monitor.core.AppSettings
 import com.framescope.monitor.core.CrashLog
+import com.framescope.monitor.adb.DaemonBootstrap
+import com.framescope.monitor.daemon.DaemonMetricsClient
 import com.framescope.monitor.metrics.MetricsEngine
 import com.framescope.monitor.metrics.SessionStore
 import com.framescope.monitor.overlay.OverlayController
@@ -59,7 +61,9 @@ class AppContainer(context: Context) {
     val settings = AppSettings(context)
     val hub = ShellHub(context.applicationContext)
     val store = SessionStore(context)
-    val engine = MetricsEngine(hub, settings, store)
+    val daemon = DaemonBootstrap(context.applicationContext, settings)
+    val daemonClient = DaemonMetricsClient()
+    val engine = MetricsEngine(hub, settings, store, daemonClient)
     // The overlay and the measurement are one thing to the user. Turning the
     // overlay on starts the measurement with it, so the pill has a number the
     // moment it appears; turning it off stops the measurement with it, so the
@@ -74,6 +78,24 @@ class AppContainer(context: Context) {
     )
 
     init {
+        // A saved token means the daemon was launched before. Reconnect on its
+        // own after a reboot; with no token the Basic path is left untouched.
+        // A replacement daemon gets a new token, so the client has to be rebuilt
+        // or it would keep offering the old one in a reconnect loop.
+        scope.launch {
+            var connectedKey: Pair<Int, String>? = null
+            settings.daemonToken.flow.collect { token ->
+                val port = settings.daemonPort.value
+                val key = if (token.length >= 32 && port in 1024..65535) {
+                    port to token
+                } else null
+                if (key == connectedKey) return@collect
+                daemonClient.stop()
+                connectedKey = key
+                if (key != null) daemonClient.start(port, token)
+            }
+        }
+
         // The overlay follows the master switch: with the measurement off
         // nothing is drawn, and it comes back when the measurement is resumed.
         var resumeOverlay = false
@@ -94,6 +116,7 @@ class AppContainer(context: Context) {
 
     fun cleanup() {
         engine.stop()
+        daemonClient.stop()
         hub.cleanup()
         scope.cancel()
     }

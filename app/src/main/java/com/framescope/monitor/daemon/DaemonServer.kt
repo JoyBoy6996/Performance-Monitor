@@ -1,0 +1,105 @@
+package com.framescope.monitor.daemon
+
+import java.io.BufferedWriter
+import java.io.OutputStreamWriter
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+/**
+ * Loopback-only telemetry server.
+ *
+ * A socket from any process on the device must present the per-launch token
+ * before a single frame is sent. No abstract Unix socket is used: SELinux
+ * blocks an app from connecting to a shell-owned one, while 127.0.0.1 works.
+ */
+internal class DaemonServer(
+    private val port: Int,
+    private val token: String,
+    private val telemetry: TelemetrySource = DaemonTelemetry(),
+    private val intervalMs: Long = 400L
+) {
+    private val running = AtomicBoolean(false)
+    private var server: ServerSocket? = null
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        server = ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
+        thread(name = "qstats-daemon-accept", daemon = true) {
+            while (running.get()) {
+                val socket = runCatching { server?.accept() }.getOrNull() ?: break
+                Client(socket).serve()
+            }
+        }
+    }
+
+    fun stop() {
+        running.set(false)
+        runCatching { server?.close() }
+        server = null
+    }
+
+    private inner class Client(private val socket: Socket) {
+        private val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream()))
+        @Volatile
+        private var authenticated = false
+
+        @Synchronized
+        private fun send(line: String) {
+            runCatching {
+                writer.write(line)
+                writer.newLine()
+                writer.flush()
+            }
+        }
+
+        fun serve() {
+            thread(name = "qstats-daemon-feed", daemon = true) {
+                while (!authenticated && running.get() && !socket.isClosed) {
+                    Thread.sleep(20L)
+                }
+                while (authenticated && running.get() && !socket.isClosed) {
+                    send(DaemonProtocol.encode(telemetry.collect()))
+                    try {
+                        Thread.sleep(intervalMs)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+            }
+            val reader = socket.getInputStream().bufferedReader()
+            while (running.get()) {
+                val line = runCatching { reader.readLine() }.getOrNull() ?: break
+                when {
+                    line.startsWith(DaemonProtocol.AUTH_PREFIX) -> {
+                        val offered = line.removePrefix(DaemonProtocol.AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
+                        val expected = token.toByteArray(StandardCharsets.UTF_8)
+                        if (authenticated || MessageDigest.isEqual(expected, offered)) {
+                            authenticated = true
+                            send(DaemonProtocol.OK)
+                        } else {
+                            send(DaemonProtocol.ERROR)
+                            break
+                        }
+                    }
+                    !authenticated -> {
+                        // No command, not even PING or STOP, is honoured before the
+                        // token. An unauthenticated peer gets no control channel.
+                        send(DaemonProtocol.ERROR)
+                        break
+                    }
+                    line == DaemonProtocol.STOP -> {
+                        send(DaemonProtocol.OK)
+                        stop()
+                    }
+                    line == DaemonProtocol.PING -> send("PONG")
+                }
+            }
+            runCatching { socket.close() }
+        }
+    }
+}

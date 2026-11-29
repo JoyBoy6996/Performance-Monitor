@@ -18,6 +18,8 @@ dependencyResolutionManagement {
             url = uri("https://maven-central.storage-download.googleapis.com/maven2")
         }
         mavenCentral()
+        // The ADB-over-TLS client and its sun.security certificate helper.
+        maven { url = uri("https://jitpack.io") }
     }
 }
 rootProject.name = "FrameScope"

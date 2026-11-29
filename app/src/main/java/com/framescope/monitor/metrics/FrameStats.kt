@@ -7,24 +7,39 @@ data class FrameStats(
     val jank: Int
 )
 
+/** A gap longer than a quarter second is a stalled poll, not one slow frame. */
+const val MAX_FRAME_INTERVAL_NS = 250_000_000L
+
+/**
+ * The intervals that can describe presented frames.
+ *
+ * Sentinel timestamps and the long gaps left by a stalled shell poll used to
+ * reach the percentiles. They are not slow frames: they are missing frames, and
+ * letting them into the low percentage is what made 1% LOW read 20 on a run
+ * whose slowest real second was 90.
+ */
+fun sanitizeFrameIntervals(deltas: List<Long>): List<Long> =
+    deltas.filter { it > 0L && it < Long.MAX_VALUE && it <= MAX_FRAME_INTERVAL_NS }
+
 /**
  * Turns the intervals between presented frames into a frame rate.
  * Returns null when the series cannot be a frame rate (idle gaps, impossible
  * intervals, too little data).
  */
 fun computeFrameStats(deltas: List<Long>): FrameStats? {
-    if (deltas.size < 2) return null
+    val usable = sanitizeFrameIntervals(deltas)
+    if (usable.size < 2) return null
 
-    val sorted = deltas.sorted()
+    val sorted = usable.sorted()
     val median = sorted[sorted.size / 2]
 
     // Reject idle gaps (> 1s) and impossibly fast frames (< 1ms = > 1000 fps)
     if (median < 1_000_000L || median > 1_000_000_000L) return null
 
-    val totalNs = deltas.sum()
+    val totalNs = usable.sum()
     if (totalNs <= 0L) return null
 
-    val avgDeltaNs = totalNs.toDouble() / deltas.size
+    val avgDeltaNs = totalNs.toDouble() / usable.size
     val frameTimeMs = (avgDeltaNs / 1_000_000.0).toFloat()
     if (frameTimeMs <= 0f) return null
 
@@ -33,7 +48,7 @@ fun computeFrameStats(deltas: List<Long>): FrameStats? {
 
     // Jank rule: interval exceeds 1.5x the median interval of the series
     val jankThreshold = (median * 1.5).toLong()
-    val jank = deltas.count { it > jankThreshold }
+    val jank = usable.count { it > jankThreshold }
 
     return FrameStats(
         fps = fps,

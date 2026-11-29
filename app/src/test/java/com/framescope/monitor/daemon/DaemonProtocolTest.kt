@@ -1,0 +1,45 @@
+package com.framescope.monitor.daemon
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The shell stream has to survive a round trip without inventing values. */
+@RunWith(RobolectricTestRunner::class)
+class DaemonProtocolTest {
+
+    @Test
+    fun `a full frame survives the round trip`() {
+        val frame = DaemonFrame(
+            timestampMs = 1_700_000_000_000L,
+            foregroundPackage = "com.pubg.imobile",
+            fps = 118.7f,
+            frameTimeMs = 8.4f,
+            cpuPercent = 78f,
+            coreLoads = listOf(80f, null, 61f),
+            coreFreqMHz = listOf(2_800, null, 1_900),
+            gpuPercent = 91f,
+            gpuFreqMHz = 700,
+            thermalMaxC = 42.5f,
+            batteryPowerW = 5.8f,
+            ramPercent = 72,
+            topThreads = listOf(DaemonThread("GameThread", 34.5f))
+        )
+        assertEquals(frame, DaemonProtocol.decode(DaemonProtocol.encode(frame)))
+    }
+
+    @Test
+    fun `missing readings stay null`() {
+        val decoded = DaemonProtocol.decode(DaemonProtocol.encode(DaemonFrame(timestampMs = 1L)))
+        assertNull(decoded?.fps)
+        assertNull(decoded?.foregroundPackage)
+        assertEquals(emptyList<DaemonThread>(), decoded?.topThreads)
+    }
+
+    @Test
+    fun `a broken line is ignored`() {
+        assertNull(DaemonProtocol.decode("not json"))
+    }
+}

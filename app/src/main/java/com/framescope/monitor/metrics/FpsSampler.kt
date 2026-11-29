@@ -111,6 +111,22 @@ class FpsSampler(
     var detectedForegroundApp: String? = null
         private set
 
+    /**
+     * The last real reading, kept only while the same app stays in front.
+     *
+     * A missed poll is not a stopped game. The reading is held for at most three
+     * failed polls and [FPS_SAMPLE_STALE_MS]. Changing the foreground app, or
+     * coming back to Qstats, clears it in the same tick.
+     */
+    private val readingHold = ReadingHold()
+    private var activeTargetPackage: String? = null
+    private var activeDetectedPackage: String? = null
+
+    /** The layer of the current foreground app, reused until it stops presenting. */
+    private var cachedLayerPackage: String? = null
+    private var cachedLayerName: String? = null
+    private var cachedLayerIdleTicks = 0
+
     /** Cached answer about whether the current target owns a game-style surface. */
     private var gameCheckPackage: String? = null
     private var gameCheckResult = false
@@ -319,6 +335,10 @@ class FpsSampler(
         activeSource = FpsSourceKind.NONE
         measuredLayer = null
         detectedForegroundApp = null
+        activeTargetPackage = null
+        activeDetectedPackage = null
+        clearHeldReading()
+        clearLayerCache()
         sweepNextAttemptAt = 0L
         idleSweepNextAt = 0L
         globalHistory.clear()
@@ -332,6 +352,16 @@ class FpsSampler(
         gameCheckResult = false
         gameCheckAtMs = 0L
         _state.value = FpsState()
+    }
+
+    /** Drops the held number so no poll can bring it back. */
+    private fun clearHeldReading() = readingHold.clear()
+
+    /** The layer list is only needed again when the app changes or its layer dies. */
+    private fun clearLayerCache() {
+        cachedLayerPackage = null
+        cachedLayerName = null
+        cachedLayerIdleTicks = 0
     }
 
     private fun resetSceneCounters() {
@@ -393,6 +423,17 @@ class FpsSampler(
         // When the overlay takes input focus, keep measuring the last real game
         // from its own layer instead of switching to Qstats' own windows.
         val pkg = targetForMeasurement(detected, ownPackage, remembered, rememberedFresh)
+
+        // A change of target is a boundary: the old number belongs to another app.
+        // Qstats in front is standby even when an overlay focus still names the
+        // game behind it, so that case clears the pill too.
+        val foregroundChanged = !detected.isNullOrBlank() && detected != activeDetectedPackage
+        if (pkg != activeTargetPackage || foregroundChanged || detected == ownPackage) {
+            clearHeldReading()
+            clearLayerCache()
+            activeTargetPackage = pkg
+            activeDetectedPackage = detected
+        }
 
         // The active-layer probe below settles its reading before game detection
         // runs, using the classification left by the previous poll. When the
@@ -614,8 +655,10 @@ class FpsSampler(
      * of the device are asked instead - the surface that drew last belongs to
      * the app in front.
      */
-    private suspend fun sampleLayersOneByOne(pkg: String): List<LayerSample> {
-        val list = hub.execOrNull(ShellCommands.surfaceList(), LIST_TIMEOUT_MS)?.out.orEmpty()
+    private suspend fun sampleLayersOneByOne(
+        pkg: String,
+        list: String
+    ): List<LayerSample> {
         val candidates = layerNamesFor(list, pkg, ownLimit = 6, newestLimit = 6)
         if (candidates.isEmpty()) return emptyList()
 
@@ -1167,8 +1210,11 @@ class FpsSampler(
 
     /** The frame rate of the slowest given share of frame intervals. */
     private fun lowPercentFps(deltas: List<Long>, percent: Int): Float? {
-        if (deltas.size < 2) return null
-        val slowestFirst = deltas.sortedDescending()
+        // The same sanitized intervals that computeFrameStats uses: a 4.5 s shell
+        // stall is a missing poll, not a 0.2 fps frame of the game.
+        val usable = sanitizeFrameIntervals(deltas)
+        if (usable.size < 2) return null
+        val slowestFirst = usable.sortedDescending()
         val index = ((slowestFirst.size - 1) * percent / 100).coerceIn(0, slowestFirst.lastIndex)
         val frameMs = slowestFirst[index] / 1_000_000f
         return if (frameMs > 0f) 1000f / frameMs else null
@@ -1292,8 +1338,14 @@ class FpsSampler(
         // SurfaceFlinger compares the name it is asked for character for
         // character. Handing over the descriptor asked for a layer that does not
         // exist, and the answer was the refresh period alone.
-        val list = hub.execOrNull(ShellCommands.surfaceList(), LIST_TIMEOUT_MS)?.out.orEmpty()
-        val own = layerNamesFor(list, pkg)
+        // The Scene-style probe caches the one layer that is really drawing.
+        // Reuse it here too: a failed timestamp probe must not pay for a full
+        // `--list` dump on every tick of a match.
+        val cached = cachedLayerName?.takeIf { cachedLayerPackage == pkg && it.isNotBlank() }
+        val list = if (cached == null) {
+            hub.execOrNull(ShellCommands.surfaceList(), LIST_TIMEOUT_MS)?.out.orEmpty()
+        } else ""
+        val own = cached?.let(::listOf) ?: layerNamesFor(list, pkg)
         var dump = if (own.isEmpty()) "" else hub.execOrNull(
             ShellCommands.surfaceLatencyOfNames(own),
             LATENCY_TIMEOUT_MS
@@ -1303,8 +1355,15 @@ class FpsSampler(
         // No layer of the app answered. A game can render into a surface that does
         // not carry its package name, so the newest layers are checked as well and
         // the one that drew last wins.
+        // A cached layer that stops answering has to be replaced by a fresh list,
+        // but only after two quiet polls - a lobby can recreate its SurfaceView.
+        if (samples.isEmpty() && cached != null && ++cachedLayerIdleTicks >= 2) {
+            clearLayerCache()
+            pendingWarmUpReason = "Cached layer of $pkg stopped presenting"
+            return null
+        }
         var fallbackDump = ""
-        if (samples.isEmpty()) {
+        if (samples.isEmpty() && cached == null) {
             val newest = layerNamesFor(list, "", ownLimit = 0, newestLimit = 12)
             if (newest.isNotEmpty()) {
                 fallbackDump = hub.execOrNull(
@@ -1334,7 +1393,7 @@ class FpsSampler(
         // the whole dump is lost. One layer at a time gives each of them its own
         // time and keeps the ones that answer.
         if (samples.isEmpty() && SystemClock.elapsedRealtime() >= sweepNextAttemptAt) {
-            val oneByOne = sampleLayersOneByOne(pkg)
+            val oneByOne = sampleLayersOneByOne(pkg, list)
             sweepNextAttemptAt = SystemClock.elapsedRealtime() + SWEEP_COOLDOWN_MS
             if (oneByOne.isNotEmpty()) {
                 samples = oneByOne
@@ -1357,6 +1416,7 @@ class FpsSampler(
         val freshSamples = fresh.map { it.first }
         val staleCount = samples.size - freshSamples.size
         if (freshSamples.isEmpty()) {
+            if (cached != null && ++cachedLayerIdleTicks >= 2) clearLayerCache()
             pendingWarmUpReason = "No layer of $pkg presented a frame recently"
             val staleNote = if (staleCount > 0) "\n$staleCount layer(s) had only old frames" else ""
             _reports.value = retainReport(
@@ -1378,6 +1438,7 @@ class FpsSampler(
         // chosen - including the unnamed last resort.
         val usableSamples = freshSamples.filterNot { isNoiseLayer(it.name, ownPackage) }
         if (usableSamples.isEmpty()) {
+            if (cached != null && ++cachedLayerIdleTicks >= 2) clearLayerCache()
             pendingWarmUpReason = "No layer of $pkg presented a frame recently"
             return null
         }
@@ -1426,6 +1487,9 @@ class FpsSampler(
         }
         activeSource = FpsSourceKind.SURFACE_FLAINGER_LATENCY
         measuredLayer = target.name
+        cachedLayerPackage = pkg
+        cachedLayerName = target.name
+        cachedLayerIdleTicks = 0
 
         val budgetNs = frameBudgetNs(targetFps)
         latencyCounter.frameBudgetNs = budgetNs
@@ -1531,12 +1595,29 @@ class FpsSampler(
         // being published as the game's frame rate. The third argument is zero on
         // purpose: a "newest layer" fallback would pick the pill while it is
         // dragged over the game.
-        val list = hub.execOrNull(ShellCommands.surfaceList(), LIST_TIMEOUT_MS)?.out.orEmpty()
-        for (name in layerNamesFor(list, pkg, ownLimit = 8, newestLimit = 0)) {
+        //
+        // The full `--list` dump is expensive under load. Once this app's layer
+        // is known, ask it directly and only sweep again when that layer stops
+        // presenting for two polls - a lobby can recreate its SurfaceView.
+        val cached = cachedLayerName?.takeIf { it.isNotBlank() && cachedLayerPackage == pkg }
+        val names = if (cached != null) {
+            listOf(cached)
+        } else {
+            val list = hub.execOrNull(ShellCommands.surfaceList(), LIST_TIMEOUT_MS)?.out.orEmpty()
+            layerNamesFor(list, pkg, ownLimit = 8, newestLimit = 0)
+        }
+        if (names.isEmpty()) {
+            if (cached != null && ++cachedLayerIdleTicks >= 2) clearLayerCache()
+            return null
+        }
+        for (name in names) {
             val dump = hub.execOrNull(
                 ShellCommands.surfaceLatencyOfLayer(name), EXACT_LATENCY_TIMEOUT_MS
             )?.out.orEmpty()
             consider(name, dump)
+        }
+        if (readings.isEmpty() && cached != null && ++cachedLayerIdleTicks >= 2) {
+            clearLayerCache()
         }
 
         // Prefer a layer that names the game, then the fastest one that proved
@@ -1567,11 +1648,17 @@ class FpsSampler(
         // refused instead of being held forever.
         val nowElapsedMs = SystemClock.elapsedRealtime()
         if (newPresents.isEmpty()) {
+            // Two idle polls mean this surface was recreated. The next poll pays
+            // for one `--list` sweep and caches the layer that replaced it.
+            if (++cachedLayerIdleTicks >= 2) clearLayerCache()
             if (sceneLastFreshAtMs == 0L ||
                 nowElapsedMs - sceneLastFreshAtMs > SCENE_STALE_MS
             ) return null
         } else {
             sceneLastFreshAtMs = nowElapsedMs
+            cachedLayerPackage = pkg
+            cachedLayerName = best.layer
+            cachedLayerIdleTicks = 0
         }
         val newDeltas = newPresents.zipWithNext { a, b -> b - a }
         sceneTotalFrames += newPresents.size
@@ -1720,16 +1807,17 @@ class FpsSampler(
         appPackage: String? = null,
         nowUptime: Long
     ) {
-        // A number older than this is not a live reading. Publishing it as
-        // AVAILABLE is what produced "Stable 120 FPS" with a 2277 ms old sample.
-        // Clear it at the source so every consumer sees the same idle state.
-        if (sampleAgeMs > MAX_PUBLISHED_SAMPLE_AGE_MS || fps <= 0f) {
+        // A number this old is not a live reading at all: it cannot be held, even
+        // for the same app. Publishing it as AVAILABLE is what produced
+        // "Stable 120 FPS" with a 2277 ms old sample.
+        if (sampleAgeMs > FPS_SAMPLE_STALE_MS || fps <= 0f) {
             publishUnavailable(
                 source = source,
                 kind = kind,
                 reason = "The last frame sample is too old to show",
                 availability = MetricAvailability.STALE,
-                nowUptime = nowUptime
+                nowUptime = nowUptime,
+                appPackage = appPackage
             )
             return
         }
@@ -1752,7 +1840,7 @@ class FpsSampler(
             if (text.isNotBlank()) context?.filesDir?.resolve("fps_debug.txt")?.writeText(text)
         }
 
-        _state.value = FpsState(
+        val reading = FpsState(
             fps = fps,
             frameTimeMs = frameTimeMs,
             history = history.toList(),
@@ -1773,6 +1861,10 @@ class FpsSampler(
             detectedCapFps = cap?.fps,
             capCause = cap?.cause
         )
+        _state.value = reading
+        // From here on a failed poll may hold this reading, but only for the app
+        // that produced it and only until the shared freshness window runs out.
+        readingHold.publish(reading, appPackage ?: detectedForegroundApp, SystemClock.elapsedRealtime())
     }
 
     /**
@@ -1802,8 +1894,23 @@ class FpsSampler(
         kind: FpsSourceKind,
         reason: String,
         availability: MetricAvailability,
-        nowUptime: Long
+        nowUptime: Long,
+        appPackage: String? = null
     ): FpsState {
+        val target = appPackage ?: foregroundApp
+        // Qstats on screen is standby; the game behind it is not being watched.
+        if (detectedForegroundApp == ownPackage) clearHeldReading()
+        val carried = readingHold.onFailedPoll(
+            pkg = target,
+            nowMs = SystemClock.elapsedRealtime(),
+            nowNanos = SystemClock.elapsedRealtimeNanos()
+        )
+        if (carried != null) {
+            _state.value = carried
+            return carried
+        }
+
+        clearHeldReading()
         val state = rememberLastReading(source, kind, reason, availability)
         _state.value = state
         return state
@@ -1953,13 +2060,6 @@ class FpsSampler(
         private const val MIN_UNATTRIBUTED_FPS = 24f
 
         /**
-         * How old a frame sample may be and still be called a live reading.
-         * Beyond this the dashboard and the pill clear together instead of
-         * holding a number that no longer describes the screen.
-         */
-        private const val MAX_PUBLISHED_SAMPLE_AGE_MS = FPS_SAMPLE_STALE_MS
-
-        /**
          * How long the own layer of the game keeps the device-wide fallback
          * switched off.
          */
@@ -1978,7 +2078,7 @@ class FpsSampler(
          * drawing before that is history, not the surface the user is looking
          * at; its last frames are refused instead of being shown with an age.
          */
-        private const val FRAME_MAX_AGE_NS = 2_000_000_000L
+        private const val FRAME_MAX_AGE_NS = FPS_SAMPLE_STALE_MS * 1_000_000L
 
         /**
          * How long a layer reading stays live when its ring buffer stops

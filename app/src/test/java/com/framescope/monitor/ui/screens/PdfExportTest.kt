@@ -1,6 +1,7 @@
 package com.framescope.monitor.ui.screens
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,7 +42,7 @@ class PdfExportTest {
 
         assertTrue(
             "the chart does not draw the temperature",
-            text.contains("ChartLine(\"TEMP(°C)\"")
+            text.contains("ChartLine(\"TEMP (°C)\"")
         )
         assertTrue(
             "the temperature of the chart is not the one of the chip",
@@ -51,6 +52,28 @@ class PdfExportTest {
             "the footer does not tell the temperature",
             text.contains("TEMP MAX:")
         )
+    }
+
+    @Test
+    fun `the chart of the frame rate leaves CPU and GPU load out`() {
+        val text = report()
+        val start = text.indexOf("fun fpsTemperature(")
+        assertTrue("the frame rate chart is missing from the report", start >= 0)
+        val end = text.indexOf("fun frameTime(", start)
+        assertTrue("the frame rate chart has no end", end > start)
+        val chart = text.substring(start, end)
+        assertFalse("CPU load is still on the reported frame rate chart",
+            chart.contains("CPU(%)"))
+        assertFalse("GPU load is still on the reported frame rate chart",
+            chart.contains("GPU(%)"))
+        assertFalse("the CPU series is still drawn on the reported frame rate chart",
+            chart.contains("session.cpuSeries"))
+        assertFalse("the GPU series is still drawn on the reported frame rate chart",
+            chart.contains("session.gpuPercentSeries"))
+        assertTrue("the frame rate line is missing", chart.contains("ChartLine(\"FPS\""))
+        assertTrue("the temperature line is missing", chart.contains("ChartLine(\"TEMP (°C)\""))
+        assertTrue("the CPU Usage chart is no longer separate",
+            text.contains("fun cpuUsage("))
     }
 
     @Test

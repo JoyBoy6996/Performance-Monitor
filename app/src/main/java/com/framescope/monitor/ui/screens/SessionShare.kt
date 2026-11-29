@@ -158,8 +158,6 @@ private object ReportTheme {
     val blue = Color.parseColor("#3897F0")
     val fps = Color.parseColor("#E8EAED")
     val temp = Color.parseColor("#D97736")
-    val cpu = Color.parseColor("#E056FD")
-    val gpu = Color.parseColor("#4FC3F7")
     val total = Color.parseColor("#00E5FF")
     val frame = Color.parseColor("#7CC4FA")
     val power = Color.parseColor("#2962FF")
@@ -636,10 +634,11 @@ private class SceneReportRenderer(
         label.textAlign = old
     }
 
-    // Card 5 - FPS + temperature, plus real CPU/GPU load. One legend, one TEMP footer.
+    // Card 5 - the frame rate and the chip temperature. CPU load has its own
+    // chart below; one legend and one TEMP footer stay on this card.
     fun fpsTemperature(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
-            text("FPS & Temperature(°C)", x0, y0, header)
+            text("FPS & Temperature (°C)", x0, y0, header)
             val fpsCeil = (session.fpsSeries.positive().maxOrNull() ?: 120f)
                 .let { if (it > 130f) 144f else 120f }
             val temps = chartTemperatureSeries(session).map { it.coerceIn(0f, TEMP_MAX_C) }
@@ -652,15 +651,9 @@ private class SceneReportRenderer(
                 Pair("FPS", ReportTheme.fps) to
                     ChartLine("FPS", session.fpsSeries.clamped(0f, fpsCeil),
                         ReportTheme.fps, 0f, fpsCeil),
-                Pair("TEMP(°C)", ReportTheme.temp) to
-                    ChartLine("TEMP(°C)", temps, ReportTheme.temp, 0f, TEMP_MAX_C,
-                        temperature = true),
-                Pair("CPU(%)", ReportTheme.cpu) to
-                    ChartLine("CPU(%)", session.cpuSeries.loadWithGaps(),
-                        ReportTheme.cpu, 0f, 100f),
-                Pair("GPU(%)", ReportTheme.gpu) to
-                    ChartLine("GPU(%)", session.gpuPercentSeries.loadWithGaps(),
-                        ReportTheme.gpu, 0f, 100f)
+                Pair("TEMP (°C)", ReportTheme.temp) to
+                    ChartLine("TEMP (°C)", temps, ReportTheme.temp, 0f, TEMP_MAX_C,
+                        temperature = true)
             ).filter { it.second.values.clean().size >= 2 }
             drawChart(
                 x0, chartTop, x1, chartBottom,
@@ -676,8 +669,8 @@ private class SceneReportRenderer(
                 )
             }
             centered(
-                "TEMP MAX: ${fmt(tempValues.maxOrNull(), 1)}°C   " +
-                    "MIN: ${fmt(tempValues.minOrNull(), 1)}°C   " +
+                "TEMP MAX: ${fmt(tempValues.maxOrNull(), 1)}°C · " +
+                    "MIN: ${fmt(tempValues.minOrNull(), 1)}°C · " +
                     "AVG: ${fmt(tempValues.avgOrNull(), 1)}°C",
                 x0, x1, y1 - 24f, body
             )
@@ -687,7 +680,7 @@ private class SceneReportRenderer(
     // Card 6 - sharp 2.5px sky-blue frame-time spikes.
     fun frameTime(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
-            text("Frame Time(ms)", x0, y0, header)
+            text("Frame Time (ms)", x0, y0, header)
             val maxFrame = frameTimeCeiling(session.frameTimeSeries, session.maxFrameTimeMs)
             val chartTop = y0 + 44f
             val chartBottom = y1 - 86f
@@ -709,7 +702,7 @@ private class SceneReportRenderer(
     // Card 7 - total plus every dynamically detected CPU cluster.
     fun cpuUsage(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
-            text("CPU Usage(%)", x0, y0, header)
+            text("CPU Usage (%)", x0, y0, header)
             chartOptions(x1, y0)
             val lines = mutableListOf(
                 ChartLine("Total", session.cpuSeries.loadWithGaps(),
@@ -734,7 +727,7 @@ private class SceneReportRenderer(
     // Card 8 - full grid, six ticks, legend and footer even when samples are empty.
     fun cpuFrequency(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
-            text("CPU Frequency(MHz)", x0, y0, header)
+            text("CPU Frequency (MHz)", x0, y0, header)
             chartOptions(x1, y0)
             val allFreq = allFrequencies(session)
             val ceiling = maxOf(4000f, (allFreq.maxOrNull() ?: 0f) * 1.05f)
@@ -763,7 +756,7 @@ private class SceneReportRenderer(
     // Card 9 - Power(W) left axis 0..8 and Capacity(%) right axis 0..100.
     fun powerCapacity(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
-            text("Power(W) & Capacity(%)", x0, y0, header)
+            text("Power (W) & Capacity (%)", x0, y0, header)
             val chartTop = y0 + 44f
             val chartBottom = y1 - 142f
             val right = scale(100f, 5)
@@ -799,7 +792,7 @@ private class SceneReportRenderer(
     // Card 10 - dedicated CPU/SoC temperature line, never a battery skin zone.
     fun cpuTemperature(session: SessionRecord) {
         card { x0, y0, x1, y1 ->
-            text("CPU Temperature(°C)", x0, y0, header)
+            text("CPU Temperature (°C)", x0, y0, header)
             // The chip alone: the battery is never the temperature of the
             // processor.
             val temps = session.chipTemperatureSeries().map { it.coerceIn(0f, TEMP_MAX_C) }

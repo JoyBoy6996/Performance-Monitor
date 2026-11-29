@@ -431,7 +431,25 @@ class MetricsEngine(
                     // the whole answer away and left every privileged metric blank.
                     kotlinx.coroutines.withTimeoutOrNull(PRIVILEGED_SAMPLE_TIMEOUT_MS) {
                         systemSampler.sample(measured, PRIVILEGED_SHELL_TIMEOUT_MS)
-                    }?.let { _privileged.value = it }
+                    }?.let { fresh ->
+                        _privileged.value = fresh
+                        // The identity can arrive after Record was pressed. Every
+                        // successful 1000ms tick refreshes it with real shell output;
+                        // no placeholder is ever written into the run.
+                        if (sessionLogger.isRecording &&
+                            ShellLogs.isRealIdentity(fresh.telemetryDetail)
+                        ) {
+                            if (fresh.telemetryRaw.isNotBlank()) {
+                                startTelemetryRaw = fresh.telemetryRaw
+                            }
+                            sessionLogger.adoptTelemetry(
+                                detail = fresh.telemetryDetail,
+                                platform = fresh.platform,
+                                profile = fresh.performanceProfile,
+                                mode = currentModeLine()
+                            )
+                        }
+                    }
                 } catch (e: Exception) {
                     // Keep the last reading; it is marked stale below.
                 }

@@ -356,11 +356,12 @@ object ShellCommands {
      */
     fun telemetryInit(): String = listOf(
         telemetryIdentity(),
-        "echo UID=\$(id -u 2>/dev/null)",
-        "echo PLAT=\$(getprop ro.board.platform 2>/dev/null)",
-        "echo VIVO_GAME=\$(getprop sys.vivo.game.mode 2>/dev/null)",
-        "echo POWER_SAVE=\$(settings get system power_save_type 2>/dev/null)",
+        "echo \"UID=\$(id -u 2>/dev/null)\"",
+        "echo \"PLAT=\$(getprop ro.board.platform 2>/dev/null)\"",
+        "echo \"VIVO_GAME=\$(getprop sys.vivo.game.mode 2>/dev/null)\"",
+        "echo \"POWER_SAVE=\$(settings get system power_save_type 2>/dev/null)\"",
         "head -n 1 /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq 2>/dev/null",
+        "grep -H . /sys/class/thermal/thermal_zone*/type 2>/dev/null",
         cpuCoreDump()
     ).joinToString("\n")
 }

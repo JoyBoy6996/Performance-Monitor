@@ -1,7 +1,6 @@
 package com.framescope.monitor.metrics
 
 import com.framescope.monitor.core.CpuGroupMetric
-import com.framescope.monitor.core.MAX_HOTSPOT_TEMP_C
 import com.framescope.monitor.core.MetricAvailability
 import com.framescope.monitor.core.SystemMetric
 import com.framescope.monitor.core.SystemMetrics
@@ -130,7 +129,16 @@ class SystemSampler(private val hub: ShellHub) {
         )
 
         val gpuName = Parsers.parseGpuName(gpu)
-        val gpuFreq = Parsers.parseGpuFreq(gpu)
+        // The kernel nodes print Hz; older dumps print kHz or plain MHz. Convert
+        // only what was really read, and keep an implausible value missing.
+        val gpuClockRaw = Parsers.parseGpuFreq(gpu)
+        val gpuClockMHz = gpuClockRaw?.let { raw ->
+            when {
+                raw >= 1_000_000 -> raw / 1_000_000
+                raw >= 1_000 -> raw / 1_000
+                else -> raw
+            }
+        }?.takeIf { it in 1..5_000 }
 
         // Named kernel sensors are the real chip temperature. `dumpsys thermalservice`
         // stays as a fallback for devices that do not expose named sysfs zones.
@@ -147,11 +155,11 @@ class SystemSampler(private val hub: ShellHub) {
             // Android 16 can hide the sysfs zones. The thermal service still
             // knows the CPU sensor and names it with its type.
             ?: Parsers.parseThermalServiceCpuTemp(part(3))?.plausibleTempC(MAX_CHIP_TEMP_C)
-        // The matched chip zone is used for BOTH cpuTempC and socTempC. A generic
-        // "all sensors" maximum can be a battery skin reading and must not win.
-        val maxThermal = chipTemps.maxOrNull() ?: (zones.mapNotNull(::zoneCelsius) +
-            thermals.values.mapNotNull { it.plausibleTempC(MAX_HOTSPOT_TEMP_C) })
-            .maxOrNull()
+        // The matched chip zone is used for BOTH cpuTempC and socTempC. Battery,
+        // skin and USB sensors never become a chip temperature, even as a fallback.
+        val maxThermal = chipTemps.maxOrNull()
+            ?: Parsers.parseThermalServiceCpuTemp(part(3))
+                ?.plausibleTempC(MAX_CHIP_TEMP_C)
         val thermalStatus = Parsers.parseThermalStatus(part(3))
         val identity = Parsers.parseDeviceIdentity(part(10))
         val detail = telemetryDetail(part(10), identity.first, chipZones, cpuGroups)
@@ -175,7 +183,7 @@ class SystemSampler(private val hub: ShellHub) {
         record(availability, sources, SystemMetric.CPU_PERCENT, cpu != null, "CPU_PERCENT", "privileged /proc/stat")
         record(availability, sources, SystemMetric.CPU_FREQ_MHZ, cpuFreq != null, "CPU_FREQ_MHZ", "privileged CPU frequency node")
         record(availability, sources, SystemMetric.GPU_NAME, gpuName != null, "GPU_NAME", "privileged SurfaceFlinger")
-        record(availability, sources, SystemMetric.GPU_FREQ_MHZ, gpuFreq != null, "GPU_FREQ_MHZ", "privileged GPU frequency node")
+        record(availability, sources, SystemMetric.GPU_FREQ_MHZ, gpuClockMHz != null, "GPU_FREQ_MHZ", "privileged GPU frequency node")
         record(availability, sources, SystemMetric.THERMAL_MAX_C, maxThermal != null, "THERMAL_MAX_C", "named thermal zones")
         record(availability, sources, SystemMetric.CPU_TEMP_C, cpuTemp != null, "CPU_TEMP_C", "named CPU/SoC thermal zone")
         record(
@@ -191,7 +199,7 @@ class SystemSampler(private val hub: ShellHub) {
             cpuPercent = cpu,
             cpuFreqMHz = cpuFreq?.let { it / 1000 },
             gpuName = gpuName,
-            gpuFreqMHz = gpuFreq?.let { it / 1000 },
+            gpuFreqMHz = gpuClockMHz,
             gpuPercent = gpuPercent,
             cpuGroups = cpuGroups,
             cpuCoreLoadPct = scene.cpuCoreLoadPct,
@@ -239,19 +247,21 @@ class SystemSampler(private val hub: ShellHub) {
         chipZones: List<Parsers.ThermalZoneReading>,
         groups: List<CpuGroupMetric>
     ): String {
-        val uid = Parsers.parseShellUid(identityDump) ?: "--"
-        val board = platform ?: "--"
+        // Only what the uid=2000 shell actually printed is written. A field that
+        // was not answered is omitted instead of becoming a fake "--" reading.
+        val fields = mutableListOf<String>()
+        Parsers.parseShellUid(identityDump)?.let { fields += "shell_uid=$it" }
+        platform?.takeIf { it.isNotBlank() }
+            ?.let { fields += "platform=${it.uppercase(Locale.US)}" }
         // Every matched CPU/SoC sensor is listed, never a battery or skin zone.
         val zones = chipZones.map { it.path }.distinct().joinToString(",")
-            .ifBlank { "--" }
-        val clusters = if (groups.isEmpty()) {
-            "--"
-        } else {
-            groups.joinToString(", ") { group ->
-                "${group.name}:${group.freqMHz?.let { "$it" } ?: "--"}MHz"
+        if (zones.isNotBlank()) fields += "thermal_zone=$zones"
+        if (groups.isNotEmpty()) {
+            fields += "clusters=" + groups.joinToString(", ") { group ->
+                group.freqMHz?.let { "${group.name}:${it}MHz" } ?: group.name
             }
         }
-        return "shell_uid=$uid | platform=$board | thermal_zone=$zones | clusters=$clusters"
+        return fields.joinToString(" | ")
     }
 
     /**

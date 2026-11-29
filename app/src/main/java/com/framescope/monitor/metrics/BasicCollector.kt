@@ -324,7 +324,8 @@ class BasicCollector(private val context: Context) {
 
     /** How much the system is holding the chip back, from 0 to 1.5. */
     fun thermalHeadroom(): Float? = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        // getThermalHeadroom was added in API 30, not in Q.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         power?.getThermalHeadroom(1)
     }.getOrNull()

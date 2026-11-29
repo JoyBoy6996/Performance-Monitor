@@ -1,6 +1,7 @@
 package com.framescope.monitor.metrics
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import com.framescope.monitor.core.FPS_SAMPLE_STALE_MS
 import com.framescope.monitor.core.FpsSourceKind
@@ -382,7 +383,7 @@ class FpsSampler(
     suspend fun sample(targetFps: Int = 60, thermalStatus: Int? = null): FpsState {
         currentThermalStatus = thermalStatus?.takeIf { it in 0..6 }
         updateDisplayHzFromShell()
-        val nowUptime = SystemClock.uptimeNanos()
+        val nowUptime = monotonicNowNs()
         detector.context = context
         val nowMs = SystemClock.elapsedRealtime()
         val cachedDetection = lastDetection
@@ -874,7 +875,7 @@ class FpsSampler(
         val presents = sample.presents
         if (presents.size < MIN_EXACT_FRAMES) return null
 
-        val nowUptimeNs = SystemClock.uptimeNanos()
+        val nowUptimeNs = monotonicNowNs()
         val nowElapsedNs = SystemClock.elapsedRealtimeNanos()
         val ageNs = presentationAgeNs(presents.last(), nowUptimeNs, nowElapsedNs) ?: return null
         val deltas = presents.zipWithNext { a, b -> b - a }
@@ -1011,6 +1012,21 @@ class FpsSampler(
     }
 
     /**
+     * The monotonic clock in nanoseconds, on every supported API.
+     *
+     * `SystemClock.uptimeNanos()` only exists from API 35. On older builds the
+     * millisecond uptime is the same clock with less precision, which is enough
+     * for the age check below. The elapsed clock is still offered separately,
+     * so a timestamp stamped on either clock stays plausible.
+     */
+    private fun monotonicNowNs(): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            SystemClock.uptimeNanos()
+        } else {
+            SystemClock.uptimeMillis() * 1_000_000L
+        }
+
+    /**
      * How old a presentation timestamp is, on whichever clock the device used.
      *
      * SurfaceFlinger can stamp frames with `CLOCK_MONOTONIC` (uptime) or with
@@ -1073,7 +1089,7 @@ class FpsSampler(
         // The presentation times are on CLOCK_MONOTONIC. The app asks about
         // both clocks it can compare with, so a build that reports the other
         // one is not mistaken for a layer that stopped drawing.
-        val uptime = SystemClock.uptimeNanos()
+        val uptime = monotonicNowNs()
         val elapsed = SystemClock.elapsedRealtimeNanos()
         val newest = sample.presents.last()
         val ageNs = presentationAgeNs(newest, uptime, elapsed) ?: return null
@@ -1557,7 +1573,7 @@ class FpsSampler(
         pkg: String,
         nowUptime: Long
     ): FpsState? {
-        val nowUptimeNs = SystemClock.uptimeNanos()
+        val nowUptimeNs = monotonicNowNs()
         val nowElapsedNs = SystemClock.elapsedRealtimeNanos()
         val readings = mutableListOf<SceneLatencyReading>()
 

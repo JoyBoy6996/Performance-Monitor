@@ -51,6 +51,11 @@ jobs:
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
       - name: Run Android Lint
         run: ./gradlew lintDebug --no-daemon --stacktrace
+      - name: Show lint errors
+        if: always()
+        run: |
+          report=app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if [ -f "$report" ]; then grep ': Error:' "$report" || true; fi
       - name: Build Debug APK
         run: |
           ./gradlew assembleDebug --no-daemon --stacktrace || \

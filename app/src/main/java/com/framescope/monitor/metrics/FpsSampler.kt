@@ -57,6 +57,19 @@ class FpsSampler(
     private var lastDisplayHzAttemptMs = 0L
 
     /**
+     * The fastest panel period seen in this process.
+     *
+     * An LTPO screen reports 120 Hz while idle and 144 Hz only while it is being
+     * touched. The newest shell answer is right for "what rate is the screen in
+     * right now", but it is wrong as a ceiling: a real 144 frame read taken just
+     * after a scroll must not be cut down because the next dump still says 120.
+     * The game path keeps using the instantaneous rate; only ordinary apps use
+     * this remembered panel ceiling.
+     */
+    @Volatile
+    private var peakShellHz: Float? = null
+
+    /**
      * The most recent active-layer latency dump, used for the first FPS reading too.
      *
      * The display refresh is already read once at the start of every poll. That
@@ -699,7 +712,10 @@ class FpsSampler(
             return null
         }
         val fps = (frames - baseline.second) * 1_000f / elapsedMs
-        val displayHz = refreshRateHz()
+        // The display counter is the live screen for an ordinary app, so it is
+        // judged against the panel ceiling. A game fallback still uses the exact
+        // instantaneous rate it used before.
+        val displayHz = rateHzForReading()
         if (!isPlausibleFps(fps, displayHz)) {
             globalWindowPending = false
             return null
@@ -792,6 +808,9 @@ class FpsSampler(
             ACTIVE_LATENCY_TIMEOUT_MS
         )?.out.orEmpty()
         if (dump.isBlank()) return null
+        // This dump was fetched for the frame timestamps. Its header also tells
+        // the panel period; remember the fastest mode for non-game ceilings only.
+        rememberPeakHzFromDump(dump)
 
         val sample = parseLayerLatencies("@@@active\n$dump").firstOrNull() ?: return null
         val presents = sample.presents
@@ -805,7 +824,7 @@ class FpsSampler(
         // long idle gap: neither series can describe a live frame rate.
         val stats = computeFrameStats(deltas) ?: return null
         val fps = stats.fps
-        val displayHz = refreshRateHz()
+        val displayHz = rateHzForReading()
         if (fps < MIN_GAME_FPS || !isPlausibleFps(fps, displayHz)) return null
         val settled = settleReading(fps, displayHz)
 
@@ -851,7 +870,8 @@ class FpsSampler(
         targetFps: Int,
         nowUptime: Long
     ): FpsState? {
-        val tick = counters.tick(pkg, refreshRateHz()) ?: return null
+        val displayHz = rateHzForReading()
+        val tick = counters.tick(pkg, displayHz) ?: return null
         measuredLayer = tick.layer
         lastCounterDump = tick.raw
 
@@ -875,7 +895,7 @@ class FpsSampler(
         // When the layer named its display rate, the counters already clamped
         // the growth to it - and that rate is bucketed in 30 Hz steps, so a
         // 165 Hz panel reads as 180 and must not be judged against 165.
-        if (tick.displayRefreshRate == null && !isPlausibleFps(fps.toFloat())) {
+        if (tick.displayRefreshRate == null && !isPlausibleFps(fps.toFloat(), displayHz)) {
             return null
         }
 
@@ -915,7 +935,7 @@ class FpsSampler(
         // The counter sees the game plus the small compositor overhead, so a
         // 90 fps lobby can read 93 and a 120 fps match 129. Settle a small
         // overshoot onto the real cap; never push a low reading upward.
-        val settledFps = settleReading(fps.toFloat(), refreshRateHz())
+        val settledFps = settleReading(fps.toFloat(), displayHz)
         publish(
             fps = settledFps,
             frameTimeMs = if (settledFps > 0f) (1000f / settledFps).toFloat() else 0f,
@@ -987,6 +1007,7 @@ class FpsSampler(
             EXACT_LATENCY_TIMEOUT_MS
         )?.out.orEmpty()
         if (dump.isBlank()) return null
+        rememberPeakHzFromDump(dump)
 
         val sample = parseLayerLatencies("@@@$name\n$dump").firstOrNull() ?: return null
         if (sample.presents.size < MIN_EXACT_FRAMES) return null
@@ -1007,14 +1028,14 @@ class FpsSampler(
             sceneFpsCalculator.reset()
             sceneCalculatorLayer = name
         }
-        val displayHz = refreshRateHz() ?: 60f
+        val displayHz = rateHzForReading() ?: 60f
         val sceneResult = sceneFpsCalculator.calculate(
             sample.presents, displayHz, SystemClock.elapsedRealtime()
         )
         if (!sceneResult.isSceneActive || sceneResult.fps <= 0) return null
         val fps = sceneResult.fps.toFloat()
-        if (!isPlausibleFps(fps)) return null
-        val settled = settleReading(fps, refreshRateHz())
+        if (!isPlausibleFps(fps, displayHz)) return null
+        val settled = settleReading(fps, displayHz)
 
         activeSource = FpsSourceKind.SURFACE_FLAINGER_LATENCY
         measuredLayer = layer
@@ -1073,7 +1094,7 @@ class FpsSampler(
      * that is a counter that was read wrong and not a frame rate.
      */
     private fun isPlausibleFps(fps: Float): Boolean =
-        isPlausibleFps(fps, refreshRateHz())
+        isPlausibleFps(fps, rateHzForReading())
 
     /**
      * Removes the few extra frames the compositor adds on top of a game's cap.
@@ -1162,6 +1183,42 @@ class FpsSampler(
     }
 
     /**
+     * The ceiling used for a non-game reading.
+     *
+     * Scene's pill judges app frames against what the panel can present, not
+     * against the slower mode it settled into while the screen was idle. The
+     * fastest rate ever seen in the latency dump and the fastest supported mode
+     * are both real hardware facts; a stale 120 dump must never cap a live 144.
+     */
+    private fun nonGameCeilingHz(): Float? {
+        val now = SystemClock.elapsedRealtime()
+        val shellNow = _displayHz.value?.takeIf {
+            it > 0f && now - displayHzAtMs < DISPLAY_HZ_EXPIRE_MS
+        }
+        val hardware = context?.let { hardwareMaxHz(now, it) }
+        return maxOf(shellNow ?: 0f, peakShellHz ?: 0f, hardware ?: 0f)
+            .takeIf { it > 0f }
+    }
+
+    /**
+     * The rate used to judge one reading. A game keeps the exact instantaneous
+     * rate and every cap it had before; only ordinary apps get the panel ceiling.
+     */
+    private fun rateHzForReading(): Float? =
+        if (measuringGame) refreshRateHz() else nonGameCeilingHz()
+
+    /** Keep the fastest panel rate seen in a latency dump, without changing the live rate. */
+    private fun rememberPeakHz(hz: Float) {
+        val peak = peakShellHz
+        if (peak == null || hz > peak) peakShellHz = hz
+    }
+
+    /** A latency dump fetched for an FPS reading can reveal a faster panel mode too. */
+    private fun rememberPeakHzFromDump(dump: String) {
+        refreshHzFromLatencyDump(dump)?.let { rememberPeakHz(it) }
+    }
+
+    /**
      * The fastest rate the display of the phone supports.
      *
      * This is the hardware, not the mode the window of this app happens to be
@@ -1196,6 +1253,10 @@ class FpsSampler(
         if (hz != null) {
             displayHzAtMs = now
             _displayHz.value = hz
+            // Remember the fastest the panel ever reported. SurfaceFlinger drops
+            // back to the idle rate between touch events; that must not become
+            // the ceiling for the app frames measured in the meantime.
+            rememberPeakHz(hz)
         }
     }
 
@@ -1369,7 +1430,7 @@ class FpsSampler(
         }
         // The presentation timestamps are exact, but this path used to bypass the
         // cap and let the overlay show 133 on a 120 Hz screen.
-        val fps = settleReading(rawFps, refreshRateHz())
+        val fps = settleReading(rawFps, rateHzForReading())
 
         publish(
             fps = fps,
@@ -1423,6 +1484,7 @@ class FpsSampler(
 
         fun consider(layer: String, dump: String) {
             if (dump.isBlank()) return
+            rememberPeakHzFromDump(dump)
             if (isNoiseLayer(layer, ownPackage)) return
             val sample = parseLayerLatencies("@@@$layer\n$dump").firstOrNull() ?: return
             val presents = sample.presents.filter { it > 0L && it < Long.MAX_VALUE }
@@ -1503,7 +1565,7 @@ class FpsSampler(
 
         // A few compositor frames on top make 90 read as 93 and 120 as 129.
         // Settle a small overshoot onto the cap, never push a low reading up.
-        val settled = settleReading(best.fps, refreshRateHz())
+        val settled = settleReading(best.fps, rateHzForReading())
         activeSource = FpsSourceKind.SURFACE_FLAINGER_LATENCY
         measuredLayer = best.layer
         pendingWarmUpReason = null
@@ -1586,7 +1648,7 @@ class FpsSampler(
         }
         // This path also used to publish the raw reading, so the overlay could
         // show more than the screen refreshes even after the other paths were fixed.
-        val fps = settleReading(rawFps, refreshRateHz())
+        val fps = settleReading(rawFps, rateHzForReading())
 
         publish(
             fps = fps,

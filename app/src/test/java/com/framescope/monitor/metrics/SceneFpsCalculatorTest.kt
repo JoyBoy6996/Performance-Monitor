@@ -54,4 +54,16 @@ class SceneFpsCalculatorTest {
 
         assertTrue(result.fps <= 61)
     }
+
+    @Test
+    fun aFullRateReadingNeedsThePanelCeilingNotTheIdleRate() {
+        val frames = presents(145, 6_944_444L)
+        val fullPanel = SceneFpsCalculator().calculate(frames, 144f, 1_000L)
+        val idleMode = SceneFpsCalculator().calculate(frames, 120f, 1_000L)
+
+        // The same 144 fps draw is kept only when the ceiling is the panel's
+        // fastest mode. An idle 120 dump used to cut it down before it was shown.
+        assertEquals(144, fullPanel.fps)
+        assertEquals(121, idleMode.fps)
+    }
 }

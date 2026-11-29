@@ -615,12 +615,23 @@ class OverlayService : Service() {
         // reading; how long ago it was taken is a detail of the measurement,
         // not of the game, and it kept appearing in the middle of a run.
 
-        fpsText?.text = if (fpsState.valid) "%.1f".format(fpsVal) else "--"
-        fpsText?.setTextColor(OverlayViews.fpsColor(fpsVal, target))
-
-        // Cap changes are only written into the completed match record; the
-        // live pill shows the measured FPS and frame time, not a cap guess.
-        frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, fpsState.valid)
+        // Scene's pill keeps the last number on screen instead of writing "--"
+        // while a shell dump is short or a surface is idle. A reading that is
+        // not valid is not a new reading, so the last real FPS and frame time
+        // stay on the pill until the next one arrives. No value is invented:
+        // before the first real sample the pill keeps its initial "--".
+        // Other styles keep their own existing invalid-state text.
+        if (currentStyle == OverlayStyle.PILL) {
+            if (fpsState.valid && fpsVal > 0f) {
+                fpsText?.text = "%.1f".format(fpsVal)
+                fpsText?.setTextColor(OverlayViews.fpsColor(fpsVal, target))
+                frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, true)
+            }
+        } else {
+            fpsText?.text = if (fpsState.valid) "%.1f".format(fpsVal) else "--"
+            fpsText?.setTextColor(OverlayViews.fpsColor(fpsVal, target))
+            frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, fpsState.valid)
+        }
 
         if (fpsState.history.isNotEmpty()) {
             graphView?.setValues(fpsState.history, target.toFloat())

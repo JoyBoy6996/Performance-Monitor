@@ -47,7 +47,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -59,6 +61,7 @@ import com.framescope.monitor.adb.DaemonSetupState
 import com.framescope.monitor.core.Backup
 import com.framescope.monitor.core.ProtectedApps
 import com.framescope.monitor.core.ThemeMode
+import com.framescope.monitor.daemon.DaemonLaunch
 import com.framescope.monitor.daemon.shellModeFor
 import com.framescope.monitor.daemon.shellModeLabel
 import com.framescope.monitor.shell.AccessState
@@ -145,6 +148,16 @@ fun SettingsScreen(
     val daemonMessage by container.daemon.message.collectAsState()
     val daemonConnected by container.daemonClient.connected.collectAsState()
     val daemonPaired by settings.daemonPaired.flow.collectAsState()
+    val daemonToken by settings.daemonToken.flow.collectAsState()
+    val daemonPort by settings.daemonPort.flow.collectAsState()
+    // The one-time ADB route keeps the same token, so this line stays valid
+    // after a reboot and the app can reconnect with no pairing at all.
+    val oneTimeCommand = if (DaemonLaunch.isToken(daemonToken)) {
+        DaemonLaunch.command(daemonPort, daemonToken)
+    } else ""
+    val oneTimeReady = oneTimeCommand.isNotBlank()
+    val clipboard = LocalClipboardManager.current
+    var oneTimeNotice by remember { mutableStateOf("") }
     var manualPairingPort by remember { mutableStateOf("") }
     var manualConnectPort by remember { mutableStateOf("") }
     val pairingPort = manualPairingPort.toIntOrNull()?.takeIf { it in 1024..65535 }
@@ -290,11 +303,13 @@ fun SettingsScreen(
                     title = "Shell Daemon (No PC)",
                     supporting = when {
                         daemonConnected ->
-                            "Active · UID 2000. Wireless Debugging and Wi-Fi can be turned off now."
+                            "Active · UID 2000. Wi-Fi and Wireless Debugging can stay off."
                         daemonPaired ->
                             "Paired · Ready to Start. Tap Start Daemon after a reboot — no re-pairing."
+                        oneTimeReady ->
+                            "One-time ADB command ready. Run it once from a PC, then tap Reconnect."
                         else ->
-                            "Pair once with Wireless Debugging on this phone. No PC, no Shizuku, no root."
+                            "Pair with Wireless Debugging, or use one-time ADB below. No Shizuku, no root."
                     },
                     trailing = {
                         StatusPill(
@@ -304,10 +319,10 @@ fun SettingsScreen(
                                 daemonState == DaemonSetupState.CONNECTING ||
                                     daemonState == DaemonSetupState.DISCOVERING ||
                                     daemonState == DaemonSetupState.PAIRING -> "Starting"
-                                daemonPaired -> "Paired"
-                                else -> "Not paired"
+                                daemonPaired || oneTimeReady -> "Ready"
+                                else -> "Not ready"
                             },
-                            color = if (daemonConnected || daemonPaired) {
+                            color = if (daemonConnected || daemonPaired || oneTimeReady) {
                                 MaterialTheme.status.good
                             } else {
                                 MaterialTheme.status.warn
@@ -338,8 +353,58 @@ fun SettingsScreen(
                     ) {
                         Text(if (daemonPaired) "Re-pair" else "Pair via Wireless Debugging")
                     }
-                    OutlinedButton(onClick = { container.daemon.startDaemon(connectPort) }) {
+                    OutlinedButton(
+                        onClick = { container.daemon.startDaemon(connectPort) },
+                        enabled = !daemonConnected
+                    ) {
                         Text("Start Daemon")
+                    }
+                }
+                PanelDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Space.lg, vertical = Space.sm),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm)
+                ) {
+                    Text(
+                        text = "One-time ADB (no Wi-Fi, no Wireless Debugging)",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Connect the phone to a PC by USB. Run adb shell, paste this line once, " +
+                            "then tap Reconnect. Wi-Fi can stay off; the daemon is UID 2000 " +
+                            "until the phone restarts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!oneTimeReady) {
+                        FilledTonalButton(onClick = { container.daemon.prepareOneTimeAdb() }) {
+                            Text("Generate command")
+                        }
+                    } else {
+                        TerminalBlock(
+                            text = oneTimeCommand,
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(oneTimeCommand))
+                                oneTimeNotice = "Copied. Paste it into adb shell on the PC."
+                            }
+                        )
+                        OutlinedButton(onClick = {
+                            val token = settings.daemonToken.value
+                            val port = settings.daemonPort.value
+                            container.daemonClient.stop()
+                            container.daemonClient.start(port, token)
+                        }) {
+                            Text("Reconnect")
+                        }
+                    }
+                    if (oneTimeNotice.isNotBlank()) {
+                        Text(
+                            text = oneTimeNotice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 Column(

@@ -13,6 +13,9 @@ import java.security.SecureRandom
 internal object DaemonLaunch {
     private val TOKEN_RE = Regex("""[0-9a-fA-F]{64}""")
 
+    /** True for a token the daemon will accept. Used to reuse a saved token. */
+    fun isToken(value: String): Boolean = TOKEN_RE.matches(value)
+
     /** A new 256-bit token for every launch; the app saves it with the port. */
     fun newToken(): String {
         val bytes = ByteArray(32)

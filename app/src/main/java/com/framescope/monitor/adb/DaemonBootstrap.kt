@@ -45,11 +45,7 @@ class DaemonBootstrap(
     private val busy = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(
-        if (settings.daemonPaired.value || DaemonLaunch.isToken(settings.daemonToken.value)) {
-            DaemonSetupState.PAIRED
-        } else {
-            DaemonSetupState.NOT_PAIRED
-        }
+        if (settings.daemonPaired.value) DaemonSetupState.PAIRED else DaemonSetupState.NOT_PAIRED
     )
     val state: StateFlow<DaemonSetupState> = _state.asStateFlow()
 
@@ -58,23 +54,6 @@ class DaemonBootstrap(
 
     @Volatile
     private var pairingPort: Int? = null
-
-    /**
-     * The one-time ADB route. A PC connected by USB runs the printed line once;
-     * nothing here needs Wireless Debugging, Wi-Fi, pairing or a notification
-     * reply. The token is kept, so the app reconnects over loopback by itself.
-     */
-    fun prepareOneTimeAdb(): Pair<Int, String> {
-        val port = settings.daemonPort.value.takeIf { it in 1024..65535 } ?: 27910
-        val token = settings.daemonToken.value
-            .takeIf { DaemonLaunch.isToken(it) } ?: DaemonLaunch.newToken()
-        settings.daemonPort.value = port
-        settings.daemonToken.value = token
-        settings.setupCompleted.value = true
-        _state.value = DaemonSetupState.PAIRED
-        _message.value = "Paste the command into adb shell once. No Wi-Fi or Wireless Debugging needed."
-        return port to token
-    }
 
     /** Step 1: find the pairing port and ask the user for the 6-digit code. */
     fun beginPairing(manualPort: Int? = null) {
@@ -166,13 +145,7 @@ class DaemonBootstrap(
                 }
                 val token = DaemonLaunch.newToken()
                 val daemonPort = settings.daemonPort.value.takeIf { it in 1024..65535 } ?: 27910
-                val launched = session.shell(DaemonLaunch.command(daemonPort, token))
-                // A silent shell is not a running daemon. Never save a token for
-                // a process that may not exist, or the UI would lie about it.
-                if (!launched.contains("qstats-daemon-launched")) {
-                    fail("The shell did not start the daemon. See /data/local/tmp/qstats_daemon.log.")
-                    return@launch
-                }
+                session.shell(DaemonLaunch.command(daemonPort, token))
                 settings.daemonToken.value = token
                 settings.daemonPort.value = daemonPort
                 settings.setupCompleted.value = true

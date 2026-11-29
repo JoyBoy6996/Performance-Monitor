@@ -43,20 +43,4 @@ class DaemonLaunchTest {
     fun `a short token is refused`() {
         DaemonLaunch.command(27_910, "abc")
     }
-
-    @Test
-    fun `a saved 256 bit token is reusable for one time adb`() {
-        assertTrue(DaemonLaunch.isToken(token))
-        assertFalse(DaemonLaunch.isToken("abc"))
-        assertFalse(DaemonLaunch.isToken("z".repeat(64)))
-    }
-
-    @Test
-    fun `the one time adb command needs no wireless debugging or pairing`() {
-        val command = DaemonLaunch.command(27_910, token)
-        assertFalse(command.contains("pair"))
-        assertFalse(command.contains("5555"))
-        assertFalse(command.contains("connect"))
-        assertTrue(command.startsWith("APK=$(pm path com.qstats.fpsmonitor"))
-    }
 }

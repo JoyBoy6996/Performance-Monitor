@@ -45,8 +45,12 @@ jobs:
           fi
       - name: Make Gradlew Executable
         run: chmod +x gradlew
+      - name: Clean
+        run: ./gradlew clean --no-daemon --stacktrace
       - name: Run Unit Tests
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+      - name: Run Android Lint
+        run: ./gradlew lintDebug --no-daemon --stacktrace
       - name: Build Debug APK
         run: |
           ./gradlew assembleDebug --no-daemon --stacktrace || \

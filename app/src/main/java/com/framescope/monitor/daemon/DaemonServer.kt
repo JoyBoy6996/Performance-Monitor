@@ -7,6 +7,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -25,6 +26,9 @@ internal class DaemonServer(
 ) {
     private val running = AtomicBoolean(false)
     private var server: ServerSocket? = null
+    private val clients = Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<Socket, Boolean>()
+    )
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
@@ -48,6 +52,10 @@ internal class DaemonServer(
         running.set(false)
         runCatching { server?.close() }
         server = null
+        // A blocked read on an accepted socket otherwise keeps its feed thread
+        // alive after the server has stopped.
+        clients.forEach { runCatching { it.close() } }
+        clients.clear()
     }
 
     private inner class Client(private val socket: Socket) {
@@ -81,6 +89,7 @@ internal class DaemonServer(
         }
 
         fun serve() {
+            clients.add(socket)
             val reader = socket.getInputStream().bufferedReader()
             while (running.get()) {
                 val line = runCatching { reader.readLine() }.getOrNull() ?: break
@@ -110,6 +119,7 @@ internal class DaemonServer(
                     line == DaemonProtocol.PING -> send("PONG")
                 }
             }
+            clients.remove(socket)
             runCatching { socket.close() }
         }
     }

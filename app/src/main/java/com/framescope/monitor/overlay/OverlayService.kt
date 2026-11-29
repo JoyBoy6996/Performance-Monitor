@@ -107,7 +107,20 @@ class OverlayService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        // The permission can be revoked while the app is in the background. In
+        // that case there is no window to draw and no reason to keep sampling.
+        if (!Settings.canDrawOverlays(this)) {
+            (applicationContext as? FrameScopeApp)?.container?.overlay?.serviceStopped()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+
         buildOverlay()
+        if (root == null) {
+            stopSelf()
+            return
+        }
         observe()
     }
 
@@ -130,6 +143,10 @@ class OverlayService : Service() {
         recStatusRunnable = null
         scope.cancel()
         removeOverlay()
+        // The system may have killed the service, or the user may have revoked
+        // the permission. The controller's own stop path already cleared the
+        // flag, so this is a no-op when the user stopped the overlay normally.
+        (applicationContext as? FrameScopeApp)?.container?.overlay?.serviceStopped()
         super.onDestroy()
     }
 
@@ -472,8 +489,17 @@ class OverlayService : Service() {
             }
         }
 
+        val added = runCatching { windowManager.addView(layout, lp) }
+        if (added.isFailure) {
+            // A ROM can refuse the window even with the permission granted.
+            // Never leave the controller thinking a pill is on screen.
+            root = null
+            (applicationContext as? FrameScopeApp)?.container?.overlay?.serviceStopped()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
         root = layout
-        runCatching { windowManager.addView(layout, lp) }
     }
 
     /** A tap on the Pill is the Scene-style manual Record button. */

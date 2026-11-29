@@ -3,6 +3,7 @@ package com.framescope.monitor.metrics
 import android.content.Context
 import com.framescope.monitor.core.AppSettings
 import com.framescope.monitor.core.CpuGroupMetric
+import com.framescope.monitor.core.CrashLog
 import com.framescope.monitor.daemon.DaemonFrame
 import com.framescope.monitor.daemon.DaemonMetricsClient
 import android.os.SystemClock
@@ -54,7 +55,8 @@ class MetricsEngine(
     private val hub: ShellHub,
     private val settings: AppSettings,
     private val store: SessionStore,
-    private val daemonClient: DaemonMetricsClient? = null
+    private val daemonClient: DaemonMetricsClient? = null,
+    private val context: Context? = null
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -387,6 +389,9 @@ class MetricsEngine(
                         null
                     }
                 } catch (e: Exception) {
+                    // A failed poll is a reason, not a silent empty pill.
+                    context?.let { CrashLog.write(it, e) }
+                    _diagnostic.value = "Frame sampler failed: ${e.message.orEmpty()}"
                     null
                 }
             }

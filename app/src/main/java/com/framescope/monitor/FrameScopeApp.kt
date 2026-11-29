@@ -63,7 +63,7 @@ class AppContainer(context: Context) {
     val store = SessionStore(context)
     val daemon = DaemonBootstrap(context.applicationContext, settings)
     val daemonClient = DaemonMetricsClient()
-    val engine = MetricsEngine(hub, settings, store, daemonClient)
+    val engine = MetricsEngine(hub, settings, store, daemonClient, context.applicationContext)
     // The overlay and the measurement are one thing to the user. Turning the
     // overlay on starts the measurement with it, so the pill has a number the
     // moment it appears; turning it off stops the measurement with it, so the

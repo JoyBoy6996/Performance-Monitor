@@ -46,4 +46,39 @@ class DaemonServerStartRetryTest {
             server.stop()
         }
     }
+
+    @Test
+    fun `stopping the server closes an authenticated client socket`() {
+        val port = 27_916
+        val server = DaemonServer(
+            port = port,
+            token = "stop-token",
+            telemetry = object : TelemetrySource {
+                override fun collect() = DaemonFrame(timestampMs = 1L, fps = 120f)
+            },
+            intervalMs = 500L
+        )
+        server.start()
+        val socket = Socket(InetAddress.getByName("127.0.0.1"), port)
+        try {
+            socket.soTimeout = 3_000
+            val writer = socket.getOutputStream().bufferedWriter()
+            val reader = socket.getInputStream().bufferedReader()
+            writer.write("${DaemonProtocol.AUTH_PREFIX}stop-token")
+            writer.newLine()
+            writer.flush()
+            assertEquals(DaemonProtocol.OK, reader.readLine())
+
+            server.stop()
+
+            var closed = false
+            repeat(5) {
+                if (reader.readLine() == null) closed = true
+            }
+            assertTrue("the client socket stayed open after stop()", closed)
+        } finally {
+            server.stop()
+            runCatching { socket.close() }
+        }
+    }
 }

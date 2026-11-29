@@ -36,6 +36,7 @@ class ScreenRecorderService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var mediaRecorder: MediaRecorder? = null
+    private var recorderStarted = false
     private var outputFile: File? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -98,6 +99,9 @@ class ScreenRecorderService : Service() {
     }
 
     private fun startRecording(resultCode: Int, data: Intent) {
+        // A second START while a capture is live would create a second
+        // MediaProjection and leak the first VirtualDisplay.
+        if (mediaProjection != null) return
         try {
             val mp = mediaProjectionManager?.getMediaProjection(resultCode, data) ?: run {
                 stopSelf()
@@ -170,14 +174,23 @@ class ScreenRecorderService : Service() {
             )
 
             recorder.start()
+            recorderStarted = true
         } catch (e: Exception) {
+            android.util.Log.e(TAG, "Screen recording could not start", e)
             stopRecording()
+            // A failed prepare/start leaves an unplayable file behind.
+            runCatching { outputFile?.delete() }
+            outputFile = null
             stopSelf()
         }
     }
 
     private fun stopRecording() {
-        runCatching { mediaRecorder?.stop() }
+        if (recorderStarted) {
+            runCatching { mediaRecorder?.stop() }
+                .onFailure { android.util.Log.e(TAG, "Could not finalise the recording", it) }
+            recorderStarted = false
+        }
         runCatching { mediaRecorder?.reset() }
         runCatching { mediaRecorder?.release() }
         mediaRecorder = null

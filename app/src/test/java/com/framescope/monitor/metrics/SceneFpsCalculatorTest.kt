@@ -92,4 +92,20 @@ class SceneFpsCalculatorTest {
         assertEquals(8.3f, result.avgFrameTimeMs, 0.2f)
         assertEquals(0, result.jankFrames)
     }
+
+    @Test
+    fun everyCommonRefreshRateIsMeasuredFromRealPresents() {
+        listOf(30, 45, 60, 90, 120, 144).forEach { rate ->
+            val calc = SceneFpsCalculator(windowMs = 500L, staleTimeoutMs = 350L)
+            val periodNs = 1_000_000_000L / rate
+            val frames = (0..rate / 2).map { (it + 1) * periodNs }
+
+            val result = calc.calculate(frames, rate.toFloat(), 1_000L)
+
+            assertTrue("$rate fps was not active", result.isSceneActive)
+            assertEquals("$rate fps was misread", rate, result.fps)
+            assertEquals("$rate fps frame time is wrong", 1_000f / rate, result.avgFrameTimeMs, 0.5f)
+            assertEquals("$rate fps must not invent jank", 0, result.jankFrames)
+        }
+    }
 }

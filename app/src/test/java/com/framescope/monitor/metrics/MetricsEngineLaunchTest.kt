@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -49,9 +51,13 @@ class MetricsEngineLaunchTest {
             Thread.setDefaultUncaughtExceptionHandler(previous)
         }
 
+        val failure = escaped.get()
+        val trace = failure?.let { error ->
+            StringWriter().also { writer -> error.printStackTrace(PrintWriter(writer)) }.toString()
+        }
         assertTrue(
-            "the engine threw while it was still being built: ${escaped.get()}",
-            escaped.get() == null
+            "the engine threw while it was still being built: $failure\n$trace",
+            failure == null
         )
     }
 

@@ -39,9 +39,9 @@ jobs:
             # build needs. Asking for 35 left the compile without its
             # platform on a runner that did not have it preinstalled.
             "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" || \
-              echo "sdkmanager ne packages install nahi kiye - preinstalled SDK par chalega"
+              echo "sdkmanager could not install packages; falling back to preinstalled SDK"
           else
-            echo "sdkmanager nahi mila - runner ke preinstalled SDK par chalega"
+            echo "sdkmanager not found; falling back to preinstalled SDK"
           fi
       - name: Make Gradlew Executable
         run: chmod +x gradlew
@@ -59,7 +59,7 @@ jobs:
       - name: Build Debug APK
         run: |
           ./gradlew assembleDebug --no-daemon --stacktrace || \
-            (echo "dobara try kar raha hoon" && sleep 20 && ./gradlew assembleDebug --no-daemon --stacktrace)
+            (echo "Retrying build after delay..." && sleep 20 && ./gradlew assembleDebug --no-daemon --stacktrace)
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v5
         if: always()

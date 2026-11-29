@@ -92,6 +92,12 @@ android {
 tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.dependency.repo.id", "central-mirror")
+    // Robolectric's native graphics runtime has no Linux/aarch64 binary. On an
+    // ARM development machine the pixel tests cannot run at all; skip only
+    // those two classes there and run the full suite everywhere else.
+    if (System.getProperty("os.arch").contains("aarch64")) {
+        exclude("**/UiSnapshotTest.class", "**/PdfRenderTest.class")
+    }
 }
 
 // Conscrypt is required on the device for ADB-over-TLS, but its native library

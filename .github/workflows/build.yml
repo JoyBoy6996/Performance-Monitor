@@ -60,6 +60,15 @@ jobs:
         run: |
           ./gradlew assembleDebug --no-daemon --stacktrace || \
             (echo "dobara try kar raha hoon" && sleep 20 && ./gradlew assembleDebug --no-daemon --stacktrace)
+      - name: Verify stable signing (in-place update)
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -z "$SIGNER" ]; then SIGNER=$(command -v apksigner || true); fi
+          if [ -z "$SIGNER" ]; then echo "apksigner not found"; exit 1; fi
+          "$SIGNER" verify --print-certs "$APK" | tee signing.txt
+          grep -qi 'CN=FrameScope' signing.txt || \
+            { echo "APK is not signed with the stable key - it cannot update the installed app"; exit 1; }
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v5
         if: always()

@@ -15,10 +15,10 @@ import com.framescope.monitor.shell.ShellHub
  * not even find out which app it was supposed to be measuring. Foreground detection is a
  * separate job with its own sources and its own limits:
  *
- * - A privileged query of the window manager is exact.
+ * - A privileged query of the window manager is exact, including the home screen.
  * - Usage access is an approximation: it reports what was used recently, so it can name
- *   the wrong app for a moment after a switch. It is marked as not confident so the rest
- *   of the app can say so.
+ *   the wrong app for minutes after a switch. It is only used when the exact query
+ *   could not answer, and is marked as not confident.
  */
 class ForegroundDetector(
     private val hub: ShellHub,
@@ -86,9 +86,9 @@ class ForegroundDetector(
         val out = hub.execOrNull(ShellCommands.foregroundPackage(), 2_000)?.out
         lastOutput = out.orEmpty()
         if (!out.isNullOrBlank()) {
-            // The parser drops the floating windows, the system bars, the
-            // launcher and the keyboard, so a video in picture-in-picture can
-            // never take the name of the game.
+            // The parser drops floating windows, system bars and the keyboard,
+            // but keeps the home screen: scrolling the launcher really does
+            // present frames, and it is the app in front at that moment.
             val detected = Parsers.foregroundPackage(out)
             if (!detected.isNullOrBlank() && detected != "null") {
                 return Detection(
@@ -201,48 +201,26 @@ class ForegroundDetector(
         false
     }
 
-    companion object {
-        /**
-         * How much more recent an app has to be before the window manager's
-         * answer is treated as stale.
-         *
-         * The usage access is coarse, so a small difference means nothing. A
-         * clear difference means the window manager is naming something that is
-         * on the screen but not in front.
-         */
-        const val STALE_ANSWER_MS = 1_500L
-    }
 }
 
 /**
  * Picks the answer that names the app the user is looking at.
  *
- * The window manager can name a window that is on the screen but is not in
- * front: an overlay of another app, a launcher that keeps the focus while a
- * game is drawn over it. The usage access knows which app was in front a
- * moment ago. When the two disagree and one of them is clearly more recent,
- * that one is the answer.
+ * The window manager's resumed activity is the exact answer: it is the app
+ * that really has the screen. Usage access only knows what was used recently,
+ * and it keeps naming the previous app for minutes after a switch. It is used
+ * only when the exact answer is missing.
  *
- * A small difference means nothing - the usage access is coarse - and the
- * window manager wins, because it is exact.
+ * Letting usage access replace the exact answer broke the home screen. The
+ * launcher was in front, but usage still named the game that had been open
+ * before it; the sampler then looked for the game's layers, found none on the
+ * screen, and the pill read "-- FPS" while the home screen was scrolling.
+ * Floating windows and picture-in-picture are already removed by the parser,
+ * so there is no screen-behind case left for a coarse answer to correct.
  */
+@Suppress("UNUSED_PARAMETER")
 fun chooseForeground(
     privileged: ForegroundDetector.Detection,
     usage: ForegroundDetector.Detection,
     lastUsedAt: Map<String, Long>
-): ForegroundDetector.Detection {
-    if (!privileged.known) return usage
-    if (!usage.known) return privileged
-    if (usage.packageName == privileged.packageName) return privileged
-
-    val privilegedUsedAt = lastUsedAt[privileged.packageName]
-    val usageUsedAt = lastUsedAt[usage.packageName]
-    if (privilegedUsedAt == null || usageUsedAt == null) return privileged
-    if (usageUsedAt <= privilegedUsedAt + ForegroundDetector.STALE_ANSWER_MS) return privileged
-
-    return usage.copy(
-        confident = false,
-        detail = "The window manager named ${privileged.packageName}, but " +
-            "${usage.packageName} was in front more recently"
-    )
-}
+): ForegroundDetector.Detection = if (privileged.known) privileged else usage

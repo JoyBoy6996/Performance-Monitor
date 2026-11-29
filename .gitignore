@@ -9,6 +9,11 @@ local.properties
 *.kotlin_module
 
 # Signing material never belongs in the repository or a source archive.
-keystore/
 *.jks
 *.keystore
+
+# Except the one stable key that signed the app already on the user's phone.
+# Without it a new build is signed with a different key and Android refuses to
+# install it over the old app ("app not installed"). It is already public in
+# this repository's history, so keeping it out of HEAD only broke updates.
+!keystore/framescope.jks

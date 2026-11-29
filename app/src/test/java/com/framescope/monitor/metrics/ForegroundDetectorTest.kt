@@ -4,13 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Which app the app in front is.
+ * Which app is in front of the user.
  *
- * The window manager is exact, but it can name a window that is on the screen
- * and not in front: an overlay of another app, or a launcher that keeps the
- * focus while a game is drawn over it. The usage access knows which app was in
- * front a moment ago, and when the two answers differ clearly, the more recent
- * one is the app the user is looking at.
+ * The window manager names the resumed activity, which is the exact answer and
+ * includes the home screen. Usage access only knows what was used recently and
+ * keeps naming the previous app for minutes, so it may fill a missing answer
+ * but may never replace an exact one.
  */
 class ForegroundDetectorTest {
 
@@ -21,7 +20,7 @@ class ForegroundDetectorTest {
         ForegroundDetector.Detection(pkg, ForegroundDetector.Source.USAGE_STATS, false)
 
     @Test
-    fun `the app that was in front more recently wins`() {
+    fun `the home screen stays the answer even when usage still names a game`() {
         val now = 1_000_000L
         val chosen = chooseForeground(
             privileged = privileged("com.android.launcher3"),
@@ -29,6 +28,20 @@ class ForegroundDetectorTest {
             lastUsedAt = mapOf(
                 "com.android.launcher3" to now - 600_000L,
                 "com.pubg.imobile" to now
+            )
+        )
+
+        assertEquals("com.android.launcher3", chosen.packageName)
+    }
+
+    @Test
+    fun `an exact app answer is not replaced by a coarse one`() {
+        val chosen = chooseForeground(
+            privileged = privileged("com.pubg.imobile"),
+            usage = usage("com.other.app"),
+            lastUsedAt = mapOf(
+                "com.pubg.imobile" to 900_000L,
+                "com.other.app" to 1_000_000L
             )
         )
 

@@ -54,6 +54,10 @@ class DaemonMetricsClient {
                         val line = reader.readLine() ?: break
                         DaemonProtocol.decode(line)?.let { _frame.value = it }
                     }
+                } catch (_: Exception) {
+                    // A daemon that vanishes mid-frame must not kill this thread.
+                    // The next pass reconnects from the saved token.
+                    _connected.value = false
                 } finally {
                     _connected.value = false
                     runCatching { socket.close() }

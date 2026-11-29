@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.framescope.monitor.ui.theme.AstryxNeutral
 import com.framescope.monitor.ui.theme.LocalMotionEnabled
 import com.framescope.monitor.ui.theme.LocalSurfaceColors
 import com.framescope.monitor.ui.theme.hairlineSurface
@@ -238,7 +239,7 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     textColor: Color = color
 ) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(AstryxNeutral.radiusInner)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -257,7 +258,7 @@ fun StatusPill(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = textColor,
-            modifier = Modifier.padding(start = 6.dp),
+            modifier = Modifier.padding(start = Space.sm),
             maxLines = 1
         )
     }
@@ -321,7 +322,7 @@ fun Sparkline(
     gridColor: Color = MaterialTheme.status.grid,
     /** A second, step-like line: the cap the game was actually presenting at. */
     reference: List<Float>? = null,
-    referenceColor: Color = Color(0x99FFC857),
+    referenceColor: Color = Color.Unspecified,
     /**
      * The top of the scale, when the scale is locked.
      *
@@ -331,6 +332,13 @@ fun Sparkline(
      */
     scaleCeiling: Float? = null
 ) {
+    // The measured cap is chrome, not a metric: it inherits the accent hairline
+    // instead of carrying its own fixed yellow in both themes.
+    val capColor = if (referenceColor == Color.Unspecified) {
+        MaterialTheme.status.gridStrong
+    } else {
+        referenceColor
+    }
     Canvas(modifier = modifier) {
         if (values.size < 2) return@Canvas
         val refValues = reference?.mapNotNull { it.finiteOrNull()?.takeIf { v -> v > 0f } }.orEmpty()
@@ -371,7 +379,7 @@ fun Sparkline(
             }.orEmpty()
             for (i in 1 until refPoints.size) {
                 drawLine(
-                    color = referenceColor,
+                    color = capColor,
                     start = refPoints[i - 1],
                     end = refPoints[i],
                     strokeWidth = 2.dp.toPx()
@@ -626,15 +634,15 @@ fun SegmentedOptions(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(AstryxNeutral.radiusContainer)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(LocalSurfaceColors.current.fillNested)
             .border(1.dp, LocalSurfaceColors.current.hairline, shape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            .padding(Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
         options.forEach { option ->
             val isSelected = option.equals(selected, ignoreCase = true)
@@ -662,14 +670,14 @@ fun SegmentedOptions(
                     .then(
                         if (isSelected) {
                             Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(AstryxNeutral.radiusInner))
                                 .background(background)
                         } else {
                             Modifier
                         }
                     )
                     .clickable { onSelect(option) }
-                    .padding(vertical = 9.dp),
+                    .padding(vertical = Space.sm),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -724,7 +732,7 @@ fun ChipRow(
                 animationSpec = tween(160),
                 label = "chipContent"
             )
-            val shape = RoundedCornerShape(8.dp)
+            val shape = RoundedCornerShape(AstryxNeutral.radiusInner)
             // A toggle that has no effect right now is faded out.
             val faded = option in dimmed
             Row(
@@ -747,7 +755,7 @@ fun ChipRow(
                         shape
                     )
                     .clickable { onToggle(option) }
-                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                    .padding(horizontal = Space.md, vertical = Space.sm)
                     .alpha(if (faded) 0.4f else 1f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -785,7 +793,14 @@ fun TerminalBlock(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
+        Row(
+            Modifier.padding(
+                start = Space.md,
+                end = Space.xs,
+                top = Space.xs,
+                bottom = Space.xs
+            )
+        ) {
             Text(
                 text = text,
                 style = MonoBlock,
@@ -938,7 +953,7 @@ fun MonoField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(AstryxNeutral.radiusElement)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -949,7 +964,7 @@ fun MonoField(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(horizontal = Space.md, vertical = 12.dp),
+            .padding(horizontal = Space.md, vertical = Space.md),
         decorationBox = { inner ->
             if (value.isEmpty()) {
                 Text(

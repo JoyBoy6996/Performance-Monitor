@@ -44,6 +44,19 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+// Astryx neutral dark palette for the floating window. Only the colours change:
+// widths, scale, padding, text, touch handling and opacity stay as they were.
+private val PanelFill = Color.parseColor("#E61B1B1B")
+private val RtssFill = Color.parseColor("#D91B1B1B")
+private val PanelHairline = Color.parseColor("#1AFFFFFF")
+private val AmberHairline = Color.parseColor("#55EEC448")
+private val PrimaryText = Color.parseColor("#F1F1F1")
+private val SecondaryText = Color.parseColor("#C6C6C6")
+private val MutedText = Color.parseColor("#9E9E9E")
+private val GoodText = Color.parseColor("#90CA90")
+private val AmberText = Color.parseColor("#EEC448")
+private val RecordingText = Color.parseColor("#FFAEA7")
+
 /** The inputs that decide what the floating window shows on this poll. */
 private data class OverlayInputs(
     val fps: FpsState,
@@ -251,20 +264,20 @@ class OverlayService : Service() {
             setPadding(padH, padV, padH, padV)
             pillBackground = GradientDrawable().apply {
                 cornerRadius = OverlayViews.dp(this@OverlayService, 100f).toFloat()
-                setColor(Color.parseColor("#E60B1020"))
-                setStroke(OverlayViews.dp(this@OverlayService, 1f), Color.parseColor("#44FFFFFF"))
+                setColor(PanelFill)
+                setStroke(OverlayViews.dp(this@OverlayService, 1f), PanelHairline)
             }
             background = pillBackground
         }
 
-        recText = OverlayViews.label(this, "●", Color.parseColor("#64748B")).apply {
+        recText = OverlayViews.label(this, "●", MutedText).apply {
             textSize = 9f * currentScale
         }
-        fpsText = OverlayViews.value(this, "--", Color.parseColor("#4ADE80"), 16f * currentScale)
-        unitText = OverlayViews.label(this, "FPS", Color.parseColor("#94A3B8")).apply {
+        fpsText = OverlayViews.value(this, "--", GoodText, 16f * currentScale)
+        unitText = OverlayViews.label(this, "FPS", MutedText).apply {
             textSize = 9f * currentScale
         }
-        frameText = OverlayViews.value(this, "-- ms", Color.parseColor("#CBD5E1"), 11f * currentScale)
+        frameText = OverlayViews.value(this, "-- ms", SecondaryText, 11f * currentScale)
 
         layout.addView(recText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -295,20 +308,20 @@ class OverlayService : Service() {
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
                 cornerRadius = OverlayViews.dp(this@OverlayService, 6f).toFloat()
-                setColor(Color.parseColor("#D9000000"))
-                setStroke(OverlayViews.dp(this@OverlayService, 1f), Color.parseColor("#55FFA500"))
+                setColor(RtssFill)
+                setStroke(OverlayViews.dp(this@OverlayService, 1f), AmberHairline)
             }
         }
 
-        titleText = OverlayViews.label(this, "QSTATS", Color.parseColor("#FFA500")).apply {
+        titleText = OverlayViews.label(this, "QSTATS", AmberText).apply {
             textSize = 9f * currentScale
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
         layout.addView(titleText)
 
         val header = OverlayViews.row(this)
-        fpsText = OverlayViews.value(this, "--", Color.parseColor("#00FF66"), 20f * currentScale)
-        frameText = OverlayViews.value(this, "", Color.parseColor("#FFA500"), 12f * currentScale)
+        fpsText = OverlayViews.value(this, "--", GoodText, 20f * currentScale)
+        frameText = OverlayViews.value(this, "", AmberText, 12f * currentScale)
         header.addView(
             fpsText,
             LinearLayout.LayoutParams(
@@ -333,21 +346,21 @@ class OverlayService : Service() {
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
                 cornerRadius = OverlayViews.dp(this@OverlayService, 14f).toFloat()
-                setColor(Color.parseColor("#E60B1020"))
-                setStroke(OverlayViews.dp(this@OverlayService, 1f), Color.parseColor("#33FFFFFF"))
+                setColor(PanelFill)
+                setStroke(OverlayViews.dp(this@OverlayService, 1f), PanelHairline)
             }
         }
 
         if (currentStyle == OverlayStyle.DETAILED) {
-            titleText = OverlayViews.label(this, "QSTATS", Color.parseColor("#64748B")).apply {
+            titleText = OverlayViews.label(this, "QSTATS", MutedText).apply {
                 textSize = 8f * currentScale
             }
             layout.addView(titleText)
         }
 
         val header = OverlayViews.row(this)
-        fpsText = OverlayViews.value(this, "--", Color.parseColor("#4ADE80"), 24f * currentScale)
-        frameText = OverlayViews.value(this, "", Color.parseColor("#CBD5E1"), 12f * currentScale)
+        fpsText = OverlayViews.value(this, "--", GoodText, 24f * currentScale)
+        frameText = OverlayViews.value(this, "", SecondaryText, 12f * currentScale)
         header.addView(
             fpsText,
             LinearLayout.LayoutParams(
@@ -384,8 +397,8 @@ class OverlayService : Service() {
             // Cap changes belong to a completed session, not to the live pill.
             .filter { it.isNotEmpty() && it != "CAP" }
 
-        val labelColor = if (isRtss) Color.parseColor("#FFA500") else Color.parseColor("#7DD3FC")
-        val valColor = if (isRtss) Color.parseColor("#00FF66") else Color.parseColor("#E2E8F0")
+        val labelColor = if (isRtss) AmberText else SecondaryText
+        val valColor = if (isRtss) GoodText else PrimaryText
 
         for (row in rows) {
             val rowView = OverlayViews.row(this)
@@ -542,7 +555,7 @@ class OverlayService : Service() {
     /** Shows the real recording state on the Pill, including runs started elsewhere. */
     private fun updateRecordIndicator(recording: Boolean, label: String? = null) {
         recordingNow = recording
-        val color = Color.parseColor(if (recording) "#F87171" else "#4ADE80")
+        val color = if (recording) RecordingText else GoodText
         recText?.text = label ?: if (recording) "● REC" else "●"
         recText?.setTextColor(color)
         pillBackground?.setStroke(OverlayViews.dp(this, 1f), color)
@@ -664,7 +677,7 @@ class OverlayService : Service() {
         val idle = fpsShouldBeIdle(fpsState)
         fpsText?.text = if (idle) "--" else "%.1f".format(fpsVal)
         fpsText?.setTextColor(
-            if (idle) Color.parseColor("#94A3B8") else OverlayViews.fpsColor(fpsVal, target)
+            if (idle) MutedText else OverlayViews.fpsColor(fpsVal, target)
         )
         frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, !idle)
 

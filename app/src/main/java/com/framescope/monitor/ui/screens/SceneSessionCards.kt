@@ -65,7 +65,9 @@ import com.framescope.monitor.core.hardwareCharts
 import com.framescope.monitor.core.loadWithGaps
 import com.framescope.monitor.core.frameTimeCeiling
 import com.framescope.monitor.core.plausibleTempC
+import com.framescope.monitor.ui.theme.AstryxNeutral
 import com.framescope.monitor.ui.theme.MonoInline
+import com.framescope.monitor.ui.theme.Space
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,28 +80,29 @@ import java.util.Locale
  * that the app exports keeps its own colours and is drawn by its own renderer.
  */
 private object Scene {
-    // Two flat surfaces, one hairline, and a small semantic palette. Each chart
-    // role has its own hue, but none of them glow: a reading must stay readable
-    // next to its label instead of shouting over the rest of the report.
-    val background = Color(0xFF0D0D0F)
-    val card = Color(0xFF18191C)
-    val border = Color(0xFF2A2D33)
-    val grid = Color(0xFF30343B)
-    val text = Color(0xFFF2F4F8)
-    val muted = Color(0xFF9AA1AC)
-    val blue = Color(0xFF56C8F0)      // actions and links
-    val fps = Color(0xFF5BD6A0)       // frame rate: the primary reading
-    val temp = Color(0xFFF0A76B)      // thermal: warning by meaning, not by glow
-    val frame = Color(0xFF6FA8FF)     // frame time
-    val total = Color(0xFF4FC3D9)     // total CPU load
-    val power = Color(0xFFE07AA8)     // power draw
-    val capacity = Color(0xFF7E92E8)  // battery capacity
-    val chipTemp = Color(0xFF9FCFBF)  // chip temperature
-    val warnBack = Color(0xFF241A15)
-    val warn = Color(0xFFF0A76B)
-    // Muted cluster colours: four distinguishable lines without four neon bars.
+    // Two flat surfaces, one hairline, and the Astryx neutral palette. Each
+    // chart role has its own hue from the theme's chromatic family, so a reading
+    // stays readable next to its label instead of shouting over the report.
+    val background = AstryxNeutral.Dark.background
+    val card = AstryxNeutral.Dark.surface
+    val border = AstryxNeutral.Dark.border
+    val grid = AstryxNeutral.Dark.borderEmphasized
+    val text = AstryxNeutral.Dark.textPrimary
+    val muted = AstryxNeutral.Dark.textSecondary
+    val blue = AstryxNeutral.Dark.textInfo  // actions and links
+    val fps = AstryxNeutral.Dark.green      // frame rate: the primary reading
+    val temp = AstryxNeutral.Dark.orange    // thermal: warning by meaning
+    val frame = AstryxNeutral.Dark.blue     // frame time
+    val total = AstryxNeutral.Dark.cyan     // total CPU load
+    val power = AstryxNeutral.Dark.pink     // power draw
+    val capacity = AstryxNeutral.Dark.yellow // battery capacity
+    val chipTemp = AstryxNeutral.Dark.teal  // chip temperature
+    val warnBack = AstryxNeutral.Dark.warningMuted
+    val warn = AstryxNeutral.Dark.textWarning
+    // Four distinguishable cluster lines, each from a different family.
     val cluster = listOf(
-        Color(0xFFA98BE0), Color(0xFF5FC0A8), Color(0xFF6F9FD8), Color(0xFFD9A15E)
+        AstryxNeutral.Dark.purple, AstryxNeutral.Dark.teal,
+        AstryxNeutral.Dark.yellow, AstryxNeutral.Dark.pink
     )
 }
 
@@ -227,16 +230,17 @@ private val tnumBody = MonoInline.copy(
 @Composable
 private fun SceneCard(
     modifier: Modifier = Modifier,
-    radius: Int = 12,
+    radius: Dp = AstryxNeutral.radiusContainer,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val shape = RoundedCornerShape(radius)
     Box(
         modifier
             .fillMaxWidth()
-            .background(Scene.card, RoundedCornerShape(radius.dp))
-            .border(1.dp, Scene.border, RoundedCornerShape(radius.dp))
+            .background(Scene.card, shape)
+            .border(1.dp, Scene.border, shape)
     ) {
-        Column(Modifier.padding(12.dp), content = content)
+        Column(Modifier.padding(Space.md), content = content)
     }
 }
 
@@ -248,9 +252,9 @@ private fun Legend(vararg entries: Pair<String, Color>) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         entries.forEachIndexed { index, entry ->
-            if (index > 0) Spacer(Modifier.size(8.dp))
+            if (index > 0) Spacer(Modifier.size(Space.sm))
             Box(Modifier.size(8.dp).background(entry.second, RoundedCornerShape(2.dp)))
-            Spacer(Modifier.size(4.dp))
+            Spacer(Modifier.size(Space.xs))
             Text(text = entry.first, style = tnumAxis)
         }
     }
@@ -277,12 +281,12 @@ private fun SceneLineChart(
     timeLabels: List<String>,
     height: Dp = 160.dp
 ) {
-    val plotHeight = height - 24.dp
+    val plotHeight = height - Space.xl
     val leftWidth = 36.dp
-    val rightWidth = if (rightLabels.isEmpty()) 8.dp else 40.dp
-    // The last sample must never touch the right axis numbers. Keep a full 12dp
+    val rightWidth = if (rightLabels.isEmpty()) Space.sm else 40.dp
+    // The last sample must never touch the right axis numbers. Keep a full
     // gutter between the final gridline and the column that holds those labels.
-    val plotEndPad = rightWidth + 12.dp
+    val plotEndPad = rightWidth + Space.md
     Box(Modifier.fillMaxWidth().height(height)) {
         Canvas(
             Modifier
@@ -369,7 +373,7 @@ private fun SceneLineChart(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .height(24.dp)
+                .height(Space.xl)
                 .padding(start = leftWidth, end = plotEndPad),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -428,11 +432,13 @@ fun AppIcon(packageName: String) {
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = null,
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+            modifier = Modifier.size(40.dp)
+                .clip(RoundedCornerShape(AstryxNeutral.radiusInner))
         )
     } else {
         Box(
-            Modifier.size(40.dp).background(Scene.card, RoundedCornerShape(8.dp)),
+            Modifier.size(40.dp)
+                .background(Scene.card, RoundedCornerShape(AstryxNeutral.radiusInner)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -461,16 +467,17 @@ fun SceneSessionCards(
 
     Column(
         Modifier.fillMaxWidth().background(Scene.background),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
         // Card 1 - a warning only, never a cool "0 seconds" status strip.
         val hot = peak != null && peak >= 85f
         if (hot) {
+            val warnShape = RoundedCornerShape(AstryxNeutral.radiusInner)
             Box(
                 Modifier.fillMaxWidth()
-                    .background(Scene.warnBack, RoundedCornerShape(8.dp))
-                    .border(1.dp, Scene.warn.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                    .padding(12.dp)
+                    .background(Scene.warnBack, warnShape)
+                    .border(1.dp, Scene.warn.copy(alpha = 0.35f), warnShape)
+                    .padding(Space.md)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -482,17 +489,17 @@ fun SceneSessionCards(
                         style = tnumBody.copy(color = Scene.warn, fontWeight = FontWeight.Medium),
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.size(8.dp))
+                    Spacer(Modifier.size(Space.sm))
                     Box(
                         Modifier
                             .background(
                                 Scene.warn.copy(alpha = 0.12f),
-                                RoundedCornerShape(4.dp)
+                                warnShape
                             )
                             .border(
-                                1.dp, Scene.warn.copy(alpha = 0.35f), RoundedCornerShape(4.dp)
+                                1.dp, Scene.warn.copy(alpha = 0.35f), warnShape
                             )
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = Space.sm, vertical = Space.xs)
                     ) {
                         Text(
                             "≥90°C · ${secondsAbove90}s",
@@ -537,7 +544,7 @@ fun SceneSessionCards(
             }.format(Date(session.startedAt))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(session.appPackage)
-                Spacer(Modifier.size(12.dp))
+                Spacer(Modifier.size(Space.md))
                 Column(Modifier.weight(1f)) {
                     val name = session.appLabel.ifBlank {
                         session.appPackage.substringAfterLast('.')
@@ -549,10 +556,10 @@ fun SceneSessionCards(
                     )
                     Text(sDuration(session.durationMs), style = tnumSmall)
                 }
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.size(Space.sm))
                 Text(timestamp, style = tnumSmall, maxLines = 2)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.md))
             val jitter = session.jitterMs?.let { value ->
                 session.avgFrameTimeMs.takeIf { it > 0f }?.let { value / it * 100f }
             }
@@ -564,7 +571,7 @@ fun SceneSessionCards(
                 // rate. The unit under it says what it is.
                 KpiCell("JITTER", sfmt(jitter, 1) + "%", "Variance")
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             Row(Modifier.fillMaxWidth()) {
                 KpiCell("1% LOW", sfmt(session.low1Percent, 1), "FPS", Scene.warn, featured = true)
                 KpiCell("AVG", sfmt(avgSocTemp(session), 1), "SOC (°C)", Scene.muted)
@@ -610,7 +617,7 @@ fun SceneSessionCards(
         // chart, the way the PDF shows it.
         SceneCard {
             Text("FPS & Temperature (°C)", style = tnumBody.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             val fpsCeiling = (sPositive(session.fpsSeries).maxOrNull() ?: 120f)
                 .let { if (it > 130f) 144f else 120f }
             // A line without readings is not drawn, and it is not named in the
@@ -647,7 +654,7 @@ fun SceneSessionCards(
         // slow line.
         SceneCard {
             Text("Frame Time (ms)", style = tnumBody.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             // The scale follows the run: a 10 ms run in a 100 ms scale would
             // hide every stutter in the bottom tenth of the chart.
             val maxFrame = frameTimeCeiling(session.frameTimeSeries, session.maxFrameTimeMs)
@@ -681,7 +688,7 @@ fun SceneSessionCards(
                 Text("CPU Usage (%)", style = tnumBody.copy(fontWeight = FontWeight.Bold))
                 Text("Chart Options", style = tnumSmall)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             val groupLines = session.cpuGroupNames.mapIndexed { index, _ ->
                 ChartLineUi(
                     session.cpuGroupSeries.columnWithGaps(index),
@@ -718,7 +725,7 @@ fun SceneSessionCards(
                 Text("CPU Frequency (MHz)", style = tnumBody.copy(fontWeight = FontWeight.Bold))
                 Text("Chart Options", style = tnumSmall)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             val allFreq = sPositive(
                 session.cpuGroupFreqSeries.flatMap { row -> row.mapNotNull { it?.finiteOrNull() } }
             ).ifEmpty { sPositive(session.cpuFreqSeries) }
@@ -758,7 +765,7 @@ fun SceneSessionCards(
         // Card 9 - Power(W) left axis 0..8, Capacity(%) right axis 0..100.
         SceneCard {
             Text("Power (W) & Capacity (%)", style = tnumBody.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             val power = sClamped(session.powerSeries, 0f, 8f)
             val capacity = sClamped(session.batterySeries, 0f, 100f)
             SceneLineChart(
@@ -786,7 +793,7 @@ fun SceneSessionCards(
         if (tempHasData || showEmptyCharts) {
         SceneCard {
             Text("CPU Temperature (°C)", style = tnumBody.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             val tempValues = temps.mapNotNull { it.finiteOrNull() }
             SceneLineChart(
                 lines = listOf(
@@ -812,7 +819,7 @@ fun SceneSessionCards(
         // Card 11 - one compact Device Detail card, then the real Shell Logs.
         SceneCard {
             Text("Device Detail", style = tnumBody.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             val freqs = sPositive(
                 session.cpuGroupFreqSeries.flatMap { row -> row.mapNotNull { it?.finiteOrNull() } }
             ).ifEmpty { sPositive(session.cpuFreqSeries) }
@@ -837,9 +844,9 @@ fun SceneSessionCards(
                 detailRows.forEach { row -> DetailRow(row.first, row.second) }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.md))
             Text("Per-core (0–7)", style = tnumBody.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             val loads = session.perCoreLoadSeries
             val clocks = session.perCoreFreqSeries
             val cores = maxOf(loads.size, clocks.size)
@@ -856,16 +863,16 @@ fun SceneSessionCards(
             }
 
             if (session.threadNames.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(Space.md))
                 Text("Top threads", style = tnumBody.copy(fontWeight = FontWeight.Bold))
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 session.threadNames.take(6).forEachIndexed { index, name ->
                     val load = session.threadAvgLoads.getOrNull(index)
                     DetailRow(name, if (load == null) "--" else sfmt(load, 1) + "%")
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.md))
             ShellLogsCard(session)
         }
     }
@@ -883,11 +890,11 @@ private fun DetailRow(label: String, value: String) {
 @Composable
 private fun CoreRow(label: String, load: Float?, clock: Float?) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = tnumSmall, modifier = Modifier.width(44.dp), maxLines = 1)
-        Spacer(Modifier.size(8.dp))
+        Spacer(Modifier.size(Space.sm))
         Box(
             Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
                 .background(Scene.border)
@@ -901,7 +908,7 @@ private fun CoreRow(label: String, load: Float?, clock: Float?) {
                 )
             }
         }
-        Spacer(Modifier.size(8.dp))
+        Spacer(Modifier.size(Space.sm))
         Text(
             "${sfmt(load, 0)}%  ${sfmt(clock, 0)} MHz",
             style = tnumSmall.copy(color = Scene.text),
@@ -933,7 +940,7 @@ private fun ShellLogsCard(session: SessionRecord) {
                 Text(if (expanded) "Hide" else "Expand", style = tnumSmall, color = Scene.blue)
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
         if (head != null) {
             Text(head, style = tnumSmall.copy(color = Scene.muted))
         } else {
@@ -943,7 +950,7 @@ private fun ShellLogsCard(session: SessionRecord) {
             )
         }
         if (expanded) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             // The identity is already the cyan line above. Printing it again here
             // made every diagnostic block start with the same row twice.
             Text(
@@ -960,9 +967,9 @@ private fun ShellLogsCard(session: SessionRecord) {
 private fun RowScope.DeviceColumn(label: String, value: String, icon: Int, color: Color) {
     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = label, style = tnumSmall, maxLines = 1)
-        Spacer(Modifier.size(8.dp))
+        Spacer(Modifier.size(Space.sm))
         DeviceIcon(icon, color)
-        Spacer(Modifier.size(8.dp))
+        Spacer(Modifier.size(Space.sm))
         Text(text = value, style = tnumBody.copy(fontWeight = FontWeight.Bold), maxLines = 1)
     }
 }

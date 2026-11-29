@@ -1,6 +1,7 @@
 package com.framescope.monitor.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +61,7 @@ import com.framescope.monitor.ui.components.Panel
 import com.framescope.monitor.ui.components.Sparkline
 import com.framescope.monitor.ui.components.StatCell
 import com.framescope.monitor.ui.components.fpsStateColor
+import com.framescope.monitor.ui.theme.LocalSurfaceColors
 import com.framescope.monitor.ui.theme.Space
 import com.framescope.monitor.ui.theme.status
 import java.text.SimpleDateFormat
@@ -122,7 +125,12 @@ fun SessionsScreen(
         bottomPadding = bottomPadding,
         actions = {
             if (sessions.size >= 2) {
-                TextButton(onClick = onOpenCompare) {
+                TextButton(
+                    onClick = onOpenCompare,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
                     Text("Compare")
                 }
             }
@@ -407,7 +415,7 @@ private fun SessionCard(
                             onShare()
                         }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = LocalSurfaceColors.current.hairline)
                     DropdownMenuItem(
                         text = {
                             Text("Delete", color = MaterialTheme.status.critical)
@@ -427,7 +435,8 @@ private fun SessionCard(
             Modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .background(LocalSurfaceColors.current.well)
+                .border(1.dp, LocalSurfaceColors.current.hairline, MaterialTheme.shapes.small)
         ) {
             if (fpsPoints.size < 2) {
                 Box(
@@ -490,7 +499,7 @@ private fun SessionCard(
         }
 
         Spacer(Modifier.height(Space.sm))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = LocalSurfaceColors.current.hairline)
         Spacer(Modifier.height(Space.xs))
 
         // Everything else about the run on one quiet line.

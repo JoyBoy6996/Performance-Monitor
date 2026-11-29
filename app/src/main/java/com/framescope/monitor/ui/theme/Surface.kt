@@ -49,13 +49,13 @@ internal fun surfaceColors(scheme: ColorScheme) = SurfaceColors(
 
 val LocalSurfaceColors = compositionLocalOf {
     SurfaceColors(
-        fill = Color(0xFF0E131A),
-        fillNested = Color(0xFF1B232E),
-        well = Color(0xFF070A0E),
-        hairline = Color(0xFF263140),
-        hairlineStrong = Color(0xFF38455A),
-        backdropTop = Color(0xFF0A0E13),
-        backdropBottom = Color(0xFF11171F)
+        fill = AstryxNeutral.Dark.surface,
+        fillNested = AstryxNeutral.Dark.surfaceMuted,
+        well = AstryxNeutral.Dark.background,
+        hairline = AstryxNeutral.Dark.border,
+        hairlineStrong = AstryxNeutral.Dark.borderEmphasized,
+        backdropTop = AstryxNeutral.Dark.background,
+        backdropBottom = AstryxNeutral.Dark.surface
     )
 }
 

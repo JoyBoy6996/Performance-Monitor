@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.PaddingValues
@@ -56,9 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.framescope.monitor.AppContainer
 import com.framescope.monitor.BuildConfig
 import com.framescope.monitor.core.CrashLog
@@ -83,6 +80,8 @@ import com.framescope.monitor.ui.components.StatusPill
 import com.framescope.monitor.ui.components.TerminalBlock
 import com.framescope.monitor.ui.components.fpsStateColor
 import com.framescope.monitor.ui.components.rememberPulseAlpha
+import com.framescope.monitor.ui.theme.AstryxNeutral
+import com.framescope.monitor.ui.theme.MonoBlock
 import com.framescope.monitor.ui.theme.MonoInline
 import com.framescope.monitor.ui.theme.metric
 import com.framescope.monitor.ui.theme.Space
@@ -94,7 +93,7 @@ import kotlin.math.roundToInt
 fun DashboardScreen(
     container: AppContainer,
     onOpenSettings: () -> Unit,
-    bottomPadding: Dp = 24.dp,
+    bottomPadding: Dp = Space.xl,
     onRequestScreenRecord: () -> Unit = {}
 ) {
     val fps by container.engine.fps.collectAsState()
@@ -207,7 +206,7 @@ fun DashboardScreen(
                 contentPadding = PaddingValues(
                     start = Space.gutter,
                     end = Space.gutter,
-                    top = 8.dp,
+                    top = Space.sm,
                     bottom = bottomPadding
                 ),
                 verticalArrangement = Arrangement.spacedBy(Space.lg)
@@ -427,8 +426,8 @@ private fun AccessBanner(title: String, detail: String, onOpenSettings: () -> Un
                 Text(
                     text = detail,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.status.onWarnContainer.copy(alpha = 0.85f),
-                    modifier = Modifier.padding(top = 2.dp)
+                    color = MaterialTheme.status.onWarnContainer,
+                    modifier = Modifier.padding(top = Space.xs)
                 )
             }
             Spacer(Modifier.width(Space.sm))
@@ -576,11 +575,11 @@ private fun HeroPanel(
                 if (readingAvailable && layer != null && fps.source.startsWith("SurfaceFlinger")) {
                     Text(
                         text = layer,
-                        style = MonoInline.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        style = MonoInline.copy(fontSize = AstryxNeutral.sizeCaption),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = Space.xs)
                     )
                 }
             }
@@ -635,7 +634,7 @@ private fun SelfMeasureNotice() {
                 "as soon as another app takes the screen.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = Space.xs)
         )
     }
 }
@@ -669,7 +668,7 @@ private fun MeasurementPanel(measuring: Boolean, onToggle: () -> Unit) {
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = Space.xs)
                 )
             }
             Spacer(Modifier.width(Space.md))
@@ -686,7 +685,7 @@ private fun MeasurementPanel(measuring: Boolean, onToggle: () -> Unit) {
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text("Pause", modifier = Modifier.padding(start = 6.dp))
+                    Text("Pause", modifier = Modifier.padding(start = Space.sm))
                 }
             } else {
                 FilledTonalButton(onClick = onToggle) {
@@ -695,7 +694,7 @@ private fun MeasurementPanel(measuring: Boolean, onToggle: () -> Unit) {
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text("Resume", modifier = Modifier.padding(start = 6.dp))
+                    Text("Resume", modifier = Modifier.padding(start = Space.sm))
                 }
             }
         }
@@ -720,7 +719,7 @@ private fun CrashPanel(text: String, context: Context) {
         )
         Text(
             text = text,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            style = MonoBlock,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = Space.sm)
         )
@@ -787,7 +786,7 @@ private fun DiagnosticsRow(container: AppContainer) {
                 .fillMaxWidth()
                 .padding(top = Space.md),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(Space.sm)
         ) {
             FilledTonalButton(
                 enabled = !probing,
@@ -821,7 +820,7 @@ private fun DiagnosticsRow(container: AppContainer) {
                     if (lastMeasured.isNullOrBlank()) "Raw probe" else "Raw probe (${lastMeasured})",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp)
+                    modifier = Modifier.padding(start = Space.sm)
                 )
             }
             FilledTonalButton(
@@ -864,7 +863,7 @@ private fun DiagnosticsRow(container: AppContainer) {
                     }
                 },
                 modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(0.dp)
             ) {
                 Icon(
@@ -947,7 +946,7 @@ private fun DiagnosticsRow(container: AppContainer) {
                 Text(
                     text = "captured_from=${lastMeasured ?: "none"} at=" +
                         (container.engine.debugFrameLog().lastOrNull()?.first?.toString() ?: "0"),
-                    style = MonoInline.copy(fontSize = 10.sp),
+                    style = MonoInline.copy(fontSize = AstryxNeutral.sizeCaption),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(Space.xs))
@@ -1069,26 +1068,10 @@ private fun HistoryPanel(fps: FpsState, series: List<Float>, layer: String?, thr
                 .padding(top = Space.sm),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            HistoryStat("Min", min?.let { String.format("%.0f", it) } ?: "--")
-            HistoryStat("Average", avg?.let { String.format("%.0f", it) } ?: "--")
-            HistoryStat("Max", max?.let { String.format("%.0f", it) } ?: "--")
+            MiniStat(label = "Min", value = min?.let { String.format("%.0f", it) } ?: "--")
+            MiniStat(label = "Average", value = avg?.let { String.format("%.0f", it) } ?: "--")
+            MiniStat(label = "Max", value = max?.let { String.format("%.0f", it) } ?: "--")
         }
-    }
-}
-
-@Composable
-private fun HistoryStat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.Start) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MonoInline,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }
 
@@ -1149,7 +1132,7 @@ private fun SessionPanel(
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text("Stop", modifier = Modifier.padding(start = 6.dp))
+                    Text("Stop", modifier = Modifier.padding(start = Space.sm))
                 }
             } else {
                 FilledTonalButton(onClick = onToggleRecording) {
@@ -1158,7 +1141,7 @@ private fun SessionPanel(
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text("Record", modifier = Modifier.padding(start = 6.dp))
+                    Text("Record", modifier = Modifier.padding(start = Space.sm))
                 }
             }
         }
@@ -1294,7 +1277,7 @@ private fun DevicePanel(system: SystemMetrics) {
             BarMeter(
                 value = cpu / 100f,
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.metric.cpu
             )
         }
     }

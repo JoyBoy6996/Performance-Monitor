@@ -50,7 +50,7 @@ fun LiveMetricCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(Space.xs))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = value,
@@ -63,7 +63,7 @@ fun LiveMetricCard(
                     text = unit,
                     style = MonoInline,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 3.dp, bottom = 3.dp)
+                    modifier = Modifier.padding(start = Space.xs, bottom = Space.xs)
                 )
             }
         }
@@ -71,14 +71,14 @@ fun LiveMetricCard(
             Text(
                 text = availabilityLabel(availability!!),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
         } else if (!footnote.isNullOrBlank()) {
             Text(
                 text = footnote,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -110,7 +110,7 @@ fun InfoRow(
     valueColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -155,7 +155,7 @@ fun MiniStat(
                     text = unit,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 1.dp)
+                    modifier = Modifier.padding(start = Space.xs, bottom = Space.xs)
                 )
             }
         }

@@ -104,7 +104,7 @@ private fun Throwable.describe(): String {
 @Composable
 fun SettingsScreen(
     container: AppContainer,
-    bottomPadding: Dp = 24.dp,
+    bottomPadding: Dp = Space.xl,
     onOpenTools: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -494,7 +494,7 @@ fun SettingsScreen(
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                        Text("Check status", modifier = Modifier.padding(start = 6.dp))
+                        Text("Check status", modifier = Modifier.padding(start = Space.sm))
                     }
                     OutlinedButton(
                         enabled = !checking,

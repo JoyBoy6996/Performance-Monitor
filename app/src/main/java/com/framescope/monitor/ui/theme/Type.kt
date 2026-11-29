@@ -19,111 +19,119 @@ private val TrimmedLineHeight = LineHeightStyle(
     trim = LineHeightStyle.Trim.None
 )
 
+/**
+ * The Astryx Neutral type scale.
+ *
+ * Astryx uses Figtree for the interface and a system monospace for code. The
+ * app keeps the platform sans as its Figtree fallback (the theme documents
+ * that as a supported choice) and keeps its own monospace for numbers so
+ * digits stay in a column while they tick.
+ */
 val FrameScopeTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = Mono,
         fontWeight = FontWeight.Bold,
-        fontSize = 54.sp,
-        lineHeight = 58.sp,
-        letterSpacing = (-1.5).sp
+        fontSize = AstryxNeutral.sizeLargeTitle,
+        lineHeight = 34.sp,
+        letterSpacing = (-1).sp
     ),
     displayMedium = TextStyle(
         fontFamily = Mono,
         fontWeight = FontWeight.Bold,
-        fontSize = 44.sp,
-        lineHeight = 48.sp,
-        letterSpacing = (-1).sp
+        fontSize = AstryxNeutral.sizeTitle1,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.7).sp
     ),
     displaySmall = TextStyle(
         fontFamily = Mono,
         fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = AstryxNeutral.sizeTitle2,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.4).sp
     ),
     headlineLarge = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.4).sp
+        fontSize = AstryxNeutral.sizeTitle1,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 25.sp,
-        lineHeight = 31.sp,
-        letterSpacing = (-0.3).sp
+        fontSize = AstryxNeutral.sizeTitle2,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp
     ),
     headlineSmall = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.2).sp
+        fontSize = AstryxNeutral.sizeTitle3,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
     ),
     titleLarge = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
-        letterSpacing = (-0.1).sp
+        fontSize = AstryxNeutral.sizeBody,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
     ),
     titleMedium = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
+        fontSize = AstryxNeutral.sizeBody,
         lineHeight = 20.sp,
         letterSpacing = 0.sp
     ),
     titleSmall = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = AstryxNeutral.sizeFootnote,
+        lineHeight = 16.sp,
         letterSpacing = 0.1.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.15.sp
+        fontSize = AstryxNeutral.sizeBody,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
-        letterSpacing = 0.15.sp
+        fontSize = AstryxNeutral.sizeFootnote,
+        lineHeight = 18.sp,
+        letterSpacing = 0.1.sp
     ),
     bodySmall = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
+        fontSize = AstryxNeutral.sizeFootnote,
         lineHeight = 16.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     ),
     labelLarge = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
+        fontSize = AstryxNeutral.sizeBody,
         lineHeight = 18.sp,
         letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
+        fontSize = AstryxNeutral.sizeFootnote,
         lineHeight = 16.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     ),
     labelSmall = TextStyle(
         fontFamily = Ui,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = AstryxNeutral.sizeFootnote,
         lineHeight = 14.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     )
 )
 
@@ -131,9 +139,9 @@ val FrameScopeTypography = Typography(
 val MonoHero = TextStyle(
     fontFamily = Mono,
     fontWeight = FontWeight.Bold,
-    fontSize = 46.sp,
-    lineHeight = 50.sp,
-    letterSpacing = (-2).sp
+    fontSize = 40.sp,
+    lineHeight = 44.sp,
+    letterSpacing = (-1.5).sp
 )
 
 /** Value inside a statistic cell. */

@@ -1,9 +1,9 @@
 package com.framescope.monitor.ui.screens
 
-import androidx.compose.ui.graphics.Color
 import com.framescope.monitor.core.SessionRecord
 import com.framescope.monitor.core.finiteOrNull
 import com.framescope.monitor.ui.components.ChartEvent
+import com.framescope.monitor.ui.theme.AstryxNeutral
 
 /**
  * The moments worth pointing at in a run.
@@ -34,7 +34,7 @@ fun sessionEvents(session: SessionRecord, threshold: Int): List<ChartEvent> {
         events += ChartEvent(
             timeMs = change.second * 1000L,
             label = label,
-            color = Color(0xFF62A9FF)
+            color = AstryxNeutral.Dark.blue
         )
     }
 
@@ -51,7 +51,7 @@ fun sessionEvents(session: SessionRecord, threshold: Int): List<ChartEvent> {
                 events += ChartEvent(
                     timeMs = times.getOrNull(index) ?: index * 1000L,
                     label = label,
-                    color = Color(0xFFFFAA63)
+                    color = AstryxNeutral.Dark.orange
                 )
             }
             lastLevel = level
@@ -65,7 +65,7 @@ fun sessionEvents(session: SessionRecord, threshold: Int): List<ChartEvent> {
             events += ChartEvent(
                 timeMs = times.getOrNull(index) ?: index * 1000L,
                 label = "${fps.toInt()} fps, far below the target",
-                color = Color(0xFFFF6B6B)
+                color = AstryxNeutral.Dark.red
             )
         }
     }

@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.framescope.monitor.ui.theme.AstryxNeutral
 import com.framescope.monitor.ui.theme.BackdropWash
 import com.framescope.monitor.ui.theme.Space
 
@@ -45,7 +46,7 @@ fun FrostedHeading(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = AstryxNeutral.radiusPage,
     /**
      * The button that goes back, on the left of the title.
      *
@@ -67,7 +68,7 @@ fun FrostedHeading(
                 modifier = Modifier
                     .matchParentSize()
                     .blur(
-                        radius = 26.dp,
+                        radius = AstryxNeutral.radiusPage,
                         edgeTreatment = BlurredEdgeTreatment(shape)
                     )
                     .alpha(0.55f)
@@ -80,7 +81,7 @@ fun FrostedHeading(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(surface.copy(alpha = 0.86f), shape)
+                .background(surface.copy(alpha = 0.94f), shape)
         )
         Box(
             modifier = Modifier

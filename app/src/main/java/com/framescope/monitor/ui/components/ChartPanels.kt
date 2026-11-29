@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.framescope.monitor.ui.theme.AstryxNeutral
 import com.framescope.monitor.ui.theme.MonoInline
 import com.framescope.monitor.ui.theme.Space
 import java.util.Locale
@@ -46,13 +47,13 @@ fun ChartTooltip(
     timeMs: Long,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(AstryxNeutral.radiusInner)
     Column(
         modifier = modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(horizontal = Space.sm, vertical = 6.dp)
+            .padding(horizontal = Space.sm, vertical = Space.sm)
     ) {
         Text(
             text = formatElapsed(timeMs),

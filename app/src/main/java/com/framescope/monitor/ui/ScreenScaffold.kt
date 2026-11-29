@@ -41,7 +41,7 @@ fun FrameScopeScreen(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    bottomPadding: Dp = 24.dp,
+    bottomPadding: Dp = Space.xl,
     listState: LazyListState = rememberLazyListState(),
     /**
      * The button that goes back, on the left of the title.

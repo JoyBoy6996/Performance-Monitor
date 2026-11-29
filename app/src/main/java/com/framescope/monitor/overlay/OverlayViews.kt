@@ -13,6 +13,16 @@ import android.text.TextUtils
 import android.widget.LinearLayout
 import android.widget.TextView
 
+// Astryx neutral dark endpoints, used the same way the Compose HUD preview uses
+// them: quiet neutral text with the status families carrying the meaning.
+private val NeutralText = Color.parseColor("#C6C6C6")
+private val NeutralMuted = Color.parseColor("#9E9E9E")
+private val StatusGood = Color.parseColor("#90CA90")
+private val StatusWarning = Color.parseColor("#EEC448")
+private val StatusWarm = Color.parseColor("#FFB37E")
+private val StatusCritical = Color.parseColor("#FFAEA7")
+private val GraphFill = Color.parseColor("#3390CA90")
+
 /** Small helpers to build the classic, game friendly overlay widgets. */
 object OverlayViews {
 
@@ -51,18 +61,18 @@ object OverlayViews {
     }
 
     fun fpsColor(fps: Float, target: Int): Int = when {
-        fps >= target -> Color.parseColor("#4ADE80")
-        fps >= target * 0.75f -> Color.parseColor("#FACC15")
-        fps >= target * 0.5f -> Color.parseColor("#FB923C")
-        fps > 0 -> Color.parseColor("#F87171")
-        else -> Color.parseColor("#94A3B8")
+        fps >= target -> StatusGood
+        fps >= target * 0.75f -> StatusWarning
+        fps >= target * 0.5f -> StatusWarm
+        fps > 0 -> StatusCritical
+        else -> NeutralMuted
     }
 
     /** The colour of a temperature. */
     fun temperatureColor(celsius: Float): Int = when (temperatureLevel(celsius)) {
-        TemperatureLevel.CRITICAL -> Color.parseColor("#EF4444")
-        TemperatureLevel.WARM -> Color.parseColor("#F59E0B")
-        TemperatureLevel.COOL -> Color.parseColor("#E2E8F0")
+        TemperatureLevel.CRITICAL -> StatusCritical
+        TemperatureLevel.WARM -> StatusWarning
+        TemperatureLevel.COOL -> NeutralText
     }
 }
 
@@ -86,11 +96,11 @@ class GraphView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 3f
-        color = Color.parseColor("#4ADE80")
+        color = StatusGood
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#334ADE80")
+        color = GraphFill
     }
     private val path = Path()
     private val fillPath = Path()

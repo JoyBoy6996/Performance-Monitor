@@ -50,8 +50,10 @@ import com.framescope.monitor.ui.components.ChipRow
 import com.framescope.monitor.ui.components.Panel
 import com.framescope.monitor.ui.components.SectionHeader
 import com.framescope.monitor.ui.components.SegmentedOptions
+import com.framescope.monitor.ui.components.SettingRow
 import com.framescope.monitor.ui.components.Sparkline
 import com.framescope.monitor.ui.components.ValueSlider
+import com.framescope.monitor.ui.theme.AstryxNeutral
 import com.framescope.monitor.ui.theme.MonoBlock
 import com.framescope.monitor.ui.theme.Space
 import com.framescope.monitor.ui.theme.status
@@ -79,7 +81,7 @@ internal fun rowsApplyToStyle(style: String): Boolean = when (style.trim().upper
 fun OverlayScreen(
     container: AppContainer,
     onRequestOverlayPermission: () -> Unit,
-    bottomPadding: Dp = 24.dp
+    bottomPadding: Dp = Space.xl
 ) {
     val context = LocalContext.current
     val settings = container.settings
@@ -137,7 +139,7 @@ fun OverlayScreen(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp)
+                            modifier = Modifier.padding(top = Space.xs)
                         )
                     }
                     Spacer(Modifier.width(Space.md))
@@ -154,7 +156,7 @@ fun OverlayScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Text("Stop", modifier = Modifier.padding(start = 6.dp))
+                            Text("Stop", modifier = Modifier.padding(start = Space.sm))
                         }
                     } else {
                         FilledTonalButton(
@@ -167,7 +169,7 @@ fun OverlayScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Text("Start", modifier = Modifier.padding(start = 6.dp))
+                            Text("Start", modifier = Modifier.padding(start = Space.sm))
                         }
                     }
                 }
@@ -253,49 +255,40 @@ fun OverlayScreen(
         item { SectionHeader("Style") }
 
         item {
-            Panel {
-                SegmentedOptions(
-                    options = STYLE_LABELS,
-                    selected = style.lowercase().replaceFirstChar { it.uppercase() },
-                    onSelect = { picked ->
-                        val enumValue = OverlayStyle.entries.firstOrNull {
-                            it.name.equals(picked, ignoreCase = true)
+            Panel(contentPadding = 0.dp) {
+                Column(Modifier.padding(Space.lg)) {
+                    SegmentedOptions(
+                        options = STYLE_LABELS,
+                        selected = style.lowercase().replaceFirstChar { it.uppercase() },
+                        onSelect = { picked ->
+                            val enumValue = OverlayStyle.entries.firstOrNull {
+                                it.name.equals(picked, ignoreCase = true)
+                            }
+                            settings.overlayStyle.value = (enumValue ?: OverlayStyle.CLASSIC).name
                         }
-                        settings.overlayStyle.value = (enumValue ?: OverlayStyle.CLASSIC).name
-                    }
-                )
-                Text(
-                    text = "Pill is the small meter with one number. Compact drops the frame time, " +
-                        "Classic keeps it, Detailed shows every row, RTSS uses an Afterburner block.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Space.md)
-                )
+                    )
+                    Text(
+                        text = "Pill is the small meter with one number. Compact drops the frame time, " +
+                            "Classic keeps it, Detailed shows every row, RTSS uses an Afterburner block.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Space.md)
+                    )
+                }
                 if (style.equals("PILL", ignoreCase = true)) {
                     Spacer(Modifier.height(Space.md))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Tap pill to record",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Scene-style control: tap starts, tap again stops. " +
-                                    "Red while recording, green when stopped. The pill stays " +
-                                    "touchable even if click-through is on.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    SettingRow(
+                        title = "Tap pill to record",
+                        supporting = "Scene-style control: tap starts, tap again stops. " +
+                            "Red while recording, green when stopped. The pill stays " +
+                            "touchable even if click-through is on.",
+                        trailing = {
+                            Switch(
+                                checked = pillTapToRecord,
+                                onCheckedChange = { settings.overlayPillTapToRecord.value = it }
                             )
                         }
-                        Switch(
-                            checked = pillTapToRecord,
-                            onCheckedChange = { settings.overlayPillTapToRecord.value = it }
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -333,50 +326,43 @@ fun OverlayScreen(
         item { SectionHeader("Appearance") }
 
         item {
-            Panel {
-                ValueSlider(
-                    label = "Opacity",
-                    valueText = "${(opacity * 100).toInt()}%",
-                    value = opacity,
-                    onValueChange = { settings.overlayOpacity.value = it },
-                    valueRange = 0.3f..1f
-                )
-                ValueSlider(
-                    label = "Scale",
-                    valueText = String.format(Locale.US, "%.1fx", scale),
-                    value = scale,
-                    onValueChange = { settings.overlayScale.value = it },
-                    valueRange = 0.7f..1.6f
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Show graph",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Draws the frame rate curve inside the overlay.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = showGraph,
-                        onCheckedChange = { settings.overlayShowGraph.value = it }
+            Panel(contentPadding = 0.dp) {
+                Column(Modifier.padding(Space.lg)) {
+                    ValueSlider(
+                        label = "Opacity",
+                        valueText = "${(opacity * 100).toInt()}%",
+                        value = opacity,
+                        onValueChange = { settings.overlayOpacity.value = it },
+                        valueRange = 0.3f..1f
+                    )
+                    ValueSlider(
+                        label = "Scale",
+                        valueText = String.format(Locale.US, "%.1fx", scale),
+                        value = scale,
+                        onValueChange = { settings.overlayScale.value = it },
+                        valueRange = 0.7f..1.6f
                     )
                 }
+                SettingRow(
+                    title = "Show graph",
+                    supporting = "Draws the frame rate curve inside the overlay.",
+                    trailing = {
+                        Switch(
+                            checked = showGraph,
+                            onCheckedChange = { settings.overlayShowGraph.value = it }
+                        )
+                    }
+                )
                 if (showGraph) {
-                    ValueSlider(
-                        label = "Graph height",
-                        valueText = "$graphHeight px",
-                        value = graphHeight.toFloat(),
-                        onValueChange = { settings.overlayGraphHeight.value = it.toInt() },
-                        valueRange = 24f..140f
-                    )
+                    Column(Modifier.padding(Space.lg)) {
+                        ValueSlider(
+                            label = "Graph height",
+                            valueText = "$graphHeight px",
+                            value = graphHeight.toFloat(),
+                            onValueChange = { settings.overlayGraphHeight.value = it.toInt() },
+                            valueRange = 24f..140f
+                        )
+                    }
                 }
             }
         }
@@ -451,7 +437,7 @@ private fun HudPreview(
                         text = frameText,
                         style = MonoBlock.copy(fontSize = 11.sp),
                         color = HudText,
-                        modifier = Modifier.padding(bottom = 3.dp)
+                        modifier = Modifier.padding(bottom = Space.xs)
                     )
                     Spacer(Modifier.weight(1f))
                     if (cpuText.isNotEmpty()) {
@@ -471,8 +457,8 @@ private fun HudPreview(
                             .height(46.dp),
                         color = HudGood,
                         target = threshold.toFloat(),
-                        trackColor = androidx.compose.ui.graphics.Color(0xFF1E2733),
-                        gridColor = androidx.compose.ui.graphics.Color(0xFF2C3846)
+                        trackColor = AstryxNeutral.Dark.accentMuted,
+                        gridColor = AstryxNeutral.Dark.borderEmphasized
                     )
                 }
                 if (expanded && style.uppercase() != "COMPACT") {
@@ -530,7 +516,7 @@ private fun PillPreview(
                 modifier = Modifier
                     .clip(RoundedCornerShape(percent = 50))
                     .background(HudBackground)
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                    .padding(horizontal = Space.md, vertical = Space.xs)
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
@@ -542,15 +528,15 @@ private fun PillPreview(
                         ),
                         color = HudGood
                     )
-                    Spacer(Modifier.width(3.dp))
+                    Spacer(Modifier.width(Space.xs))
                     Text(
                         text = "FPS",
                         style = MonoBlock.copy(fontSize = 8.sp),
                         color = HudMuted,
-                        modifier = Modifier.padding(bottom = 2.dp)
+                        modifier = Modifier.padding(bottom = Space.xs)
                     )
                     if (frameText.isNotEmpty()) {
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(Space.sm))
                         Text(
                             text = frameText,
                             style = MonoBlock.copy(fontSize = 10.sp),
@@ -599,7 +585,9 @@ private fun overlayRowValue(
     else -> "--"
 }
 
-private val HudBackground = androidx.compose.ui.graphics.Color(0xF00B0F14)
-private val HudText = androidx.compose.ui.graphics.Color(0xFFE2E8F0)
-private val HudMuted = androidx.compose.ui.graphics.Color(0xFF7DD3FC)
-private val HudGood = androidx.compose.ui.graphics.Color(0xFF4ADE80)
+// The floating widget is always dark, even when the app is in its light theme.
+// These are the same neutral dark endpoints the overlay WindowManager views use.
+private val HudBackground = AstryxNeutral.Dark.background.copy(alpha = 0.94f)
+private val HudText = AstryxNeutral.Dark.textPrimary
+private val HudMuted = AstryxNeutral.Dark.textSecondary
+private val HudGood = AstryxNeutral.Dark.textSuccess

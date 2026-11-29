@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,10 +68,16 @@ import java.util.Locale
  * colour of the metric: in a comparison the two lines of one chart are the two
  * runs, and every chart of the comparison uses the same pair.
  */
-private val RunAColor = Color(0xFF56C8F0)
+private val RunAColor: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = MaterialTheme.metric.frameTime
 
 /** The colour of the second run. */
-private val RunBColor = Color(0xFFE86FA8)
+private val RunBColor: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = MaterialTheme.metric.power
 
 /**
  * One number that both runs have.
@@ -305,7 +312,7 @@ fun CompareScreen(
         item { SectionHeader("What the runs say") }
 
         item {
-            Panel(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Panel {
                 Text(
                     text = compareVerdict(a, b, threshold),
                     style = MaterialTheme.typography.bodyMedium,
@@ -442,7 +449,7 @@ private fun ComparisonTable(a: SessionRecord, b: SessionRecord) {
 
         rows.forEach { row ->
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -516,7 +523,6 @@ private fun formatComparison(value: Float?, unit: String, format: ComparisonForm
 /** The legend of the two runs. */
 @Composable
 private fun ComparisonLegend(a: SessionRecord, b: SessionRecord) {
-    val palette = MaterialTheme.metric
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Space.md)
@@ -536,7 +542,7 @@ private fun LegendEntry(color: Color, text: String) {
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(Space.xs))
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
@@ -559,7 +565,8 @@ private fun comparisonCharts(
     b: SessionRecord,
     threshold: Int
 ): List<LinkedChart> {
-    val palette = MaterialTheme.metric
+    val runA = RunAColor
+    val runB = RunBColor
     val charts = mutableListOf<LinkedChart>()
 
     fun pair(
@@ -577,8 +584,8 @@ private fun comparisonCharts(
         charts += LinkedChart(
             title = title,
             series = listOf(
-                ChartSeries("A", unit, RunAColor, firstPoints, min = min, max = max),
-                ChartSeries("B", unit, RunBColor, secondPoints, min = min, max = max)
+                ChartSeries("A", unit, runA, firstPoints, min = min, max = max),
+                ChartSeries("B", unit, runB, secondPoints, min = min, max = max)
             ),
             target = target
         )

@@ -17,6 +17,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1029,24 +1031,40 @@ fun SessionShareDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Share session") },
+        title = {
+            Text(
+                "Share session",
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
         text = {
             Text(
                 "Share the full Qstats breakdown with real charts for this match. " +
-                    "Every value comes from the privileged hardware read of this session."
+                    "Every value comes from the privileged hardware read of this session.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
         confirmButton = {
-            TextButton(onClick = {
-                SessionShare.shareAsPdf(context, session, threshold)
-                onDismiss()
-            }) { Text("PDF") }
+            TextButton(
+                onClick = {
+                    SessionShare.shareAsPdf(context, session, threshold)
+                    onDismiss()
+                },
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
+            ) { Text("PDF") }
         },
         dismissButton = {
-            TextButton(onClick = {
-                SessionShare.shareAsImage(context, session, threshold)
-                onDismiss()
-            }) { Text("Image") }
+            TextButton(
+                onClick = {
+                    SessionShare.shareAsImage(context, session, threshold)
+                    onDismiss()
+                },
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            ) { Text("Image") }
         }
     )
 }

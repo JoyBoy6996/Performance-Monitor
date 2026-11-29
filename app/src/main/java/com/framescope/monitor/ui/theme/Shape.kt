@@ -5,12 +5,19 @@ import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/**
+ * Astryx Neutral radii: inner / element / container / page.
+ *
+ * The 4dp spacing grid is kept: rounding is a multiple of the same grid, and
+ * panels keep the quiet 12dp container radius instead of the more decorative
+ * 20dp shape they had before.
+ */
 val FrameScopeShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(AstryxNeutral.radiusInner),
+    small = RoundedCornerShape(AstryxNeutral.radiusElement),
+    medium = RoundedCornerShape(AstryxNeutral.radiusContainer),
+    large = RoundedCornerShape(AstryxNeutral.radiusContainer),
+    extraLarge = RoundedCornerShape(AstryxNeutral.radiusPage)
 )
 
 /**

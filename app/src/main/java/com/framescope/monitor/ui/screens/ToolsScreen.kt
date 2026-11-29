@@ -13,14 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +59,9 @@ import com.framescope.monitor.ui.FrameScopeScreen
 import com.framescope.monitor.ui.components.MetricLine
 import com.framescope.monitor.ui.components.MonoField
 import com.framescope.monitor.ui.components.Panel
+import com.framescope.monitor.ui.components.PanelDivider
 import com.framescope.monitor.ui.components.SectionHeader
+import com.framescope.monitor.ui.components.SettingRow
 import com.framescope.monitor.ui.components.TerminalBlock
 import com.framescope.monitor.ui.theme.MonoBlock
 import com.framescope.monitor.ui.theme.Space
@@ -360,7 +360,7 @@ private suspend fun collectDeviceFacts(context: Context, hub: ShellHub): DeviceF
 @Composable
 fun ToolsScreen(
     container: AppContainer,
-    bottomPadding: Dp = 24.dp,
+    bottomPadding: Dp = Space.xl,
     onBack: (() -> Unit)? = null
 ) {
     var showScreenTest by remember { mutableStateOf(false) }
@@ -408,33 +408,25 @@ fun ToolsScreen(
         item { SectionHeader("Screen test") }
 
         item {
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tv,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(Modifier.padding(start = Space.md).weight(1f)) {
-                        Text(
-                            text = "Colour and touch test",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+            Panel(contentPadding = 0.dp) {
+                SettingRow(
+                    title = "Colour and touch test",
+                    supporting = "Full bleed colour patches and a touch trail for dead pixels, " +
+                        "banding and ghosting.",
+                    leading = {
+                        Icon(
+                            imageVector = Icons.Rounded.Tv,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = "Full bleed colour patches and a touch trail for dead pixels, " +
-                                "banding and ghosting.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
+                    },
+                    trailing = {
+                        FilledTonalButton(onClick = { showScreenTest = true }) {
+                            Text("Open")
+                        }
                     }
-                    Spacer(Modifier.width(Space.md))
-                    FilledTonalButton(onClick = { showScreenTest = true }) {
-                        Text("Open")
-                    }
-                }
+                )
             }
         }
 
@@ -508,7 +500,7 @@ fun ToolsScreen(
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                        Text("Collect", modifier = Modifier.padding(start = 6.dp))
+                        Text("Collect", modifier = Modifier.padding(start = Space.sm))
                     }
                     OutlinedButton(
                         enabled = !running && diagnosticsOutput.isNotBlank(),
@@ -576,7 +568,7 @@ fun ToolsScreen(
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                        Text("Run", modifier = Modifier.padding(start = 6.dp))
+                        Text("Run", modifier = Modifier.padding(start = Space.sm))
                     }
                 }
                 if (consoleOutput.isNotEmpty()) {
@@ -602,10 +594,7 @@ private fun DevicePanel(facts: DeviceFacts, system: SystemMetrics) {
     Panel {
         @Composable
         fun divider() {
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = Space.sm),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
+            PanelDivider(modifier = Modifier.padding(vertical = Space.sm))
         }
 
         Text("Identity", style = MaterialTheme.typography.titleSmall, color = onSurface)
@@ -798,7 +787,7 @@ private fun CommandPanel(
             text = description,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = Space.xs)
         )
         Spacer(Modifier.height(Space.md))
         TerminalBlock(text = output, maxLines = 20)
@@ -808,6 +797,8 @@ private fun CommandPanel(
 @Composable
 private fun ScreenTestDialog(onDismiss: () -> Unit) {
     val dots = remember { mutableStateListOf<Offset>() }
+    // These patches are the test content, not chrome: they stay pure primaries
+    // so the screen test can expose dead pixels and banding accurately.
     val colors = listOf(
         Color.Black, Color.White, Color.Red, Color.Green, Color.Blue, Color.Yellow,
         Color.Cyan, Color.Magenta, Color(0xFF808080), Color(0xFF00FF00)
@@ -827,7 +818,7 @@ private fun ScreenTestDialog(onDismiss: () -> Unit) {
                         onDrag = { change, _ -> dots.add(change.position) }
                     )
                 }
-                .padding(6.dp)
+                .padding(Space.sm)
         ) {
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 colors.forEach { color ->

@@ -21,9 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.framescope.monitor.AppContainer
+import com.framescope.monitor.ui.theme.Space
 import kotlinx.coroutines.launch
 
 private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
@@ -59,7 +59,7 @@ fun FirstRunSetupDialog(
         onDismissRequest = onDismiss,
         title = { Text("Set up Qstats") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text(
                     "Qstats needs one-time access to read your game's FPS. " +
                         "ShizukuNext starts without Wi-Fi (USB debugging). Install it, tap " +

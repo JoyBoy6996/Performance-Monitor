@@ -327,7 +327,7 @@ class MetricsEngine(
             valid = true,
             availability = MetricAvailability.AVAILABLE,
             measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos(),
-            sampleAgeMs = age,
+            sampleAgeMs = maxOf(age, frame.sampleAgeMs),
             measurementWindowMs = 400L,
             sourceKind = FpsSourceKind.SURFACE_FLAINGER_LATENCY,
             appPackage = frame.foregroundPackage

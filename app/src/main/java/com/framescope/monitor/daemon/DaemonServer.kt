@@ -29,7 +29,7 @@ internal class DaemonServer(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         server = ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
-        thread(name = "qstats-daemon-accept", daemon = true) {
+        thread(name = "qstats-daemon-accept", isDaemon = true) {
             while (running.get()) {
                 val socket = runCatching { server?.accept() }.getOrNull() ?: break
                 Client(socket).serve()
@@ -58,7 +58,7 @@ internal class DaemonServer(
         }
 
         fun serve() {
-            thread(name = "qstats-daemon-feed", daemon = true) {
+            thread(name = "qstats-daemon-feed", isDaemon = true) {
                 while (!authenticated && running.get() && !socket.isClosed) {
                     Thread.sleep(20L)
                 }

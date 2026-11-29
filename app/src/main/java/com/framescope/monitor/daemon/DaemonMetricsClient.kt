@@ -27,7 +27,7 @@ class DaemonMetricsClient {
 
     fun start(port: Int, token: String) {
         if (!running.compareAndSet(false, true)) return
-        worker = thread(name = "qstats-daemon-client", daemon = true) {
+        worker = thread(name = "qstats-daemon-client", isDaemon = true) {
             while (running.get()) {
                 val socket = runCatching {
                     Socket(InetAddress.getByName("127.0.0.1"), port).apply { soTimeout = 3_000 }

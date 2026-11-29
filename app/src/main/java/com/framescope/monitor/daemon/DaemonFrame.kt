@@ -11,6 +11,8 @@ data class DaemonFrame(
     val foregroundPackage: String? = null,
     val fps: Float? = null,
     val frameTimeMs: Float? = null,
+    /** Age carried with a held reading; the app must not mistake it for fresh. */
+    val sampleAgeMs: Long = 0L,
     val cpuPercent: Float? = null,
     val coreLoads: List<Float?> = emptyList(),
     val coreFreqMHz: List<Int?> = emptyList(),

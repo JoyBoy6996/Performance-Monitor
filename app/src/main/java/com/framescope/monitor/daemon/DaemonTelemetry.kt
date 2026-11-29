@@ -1,6 +1,9 @@
 package com.framescope.monitor.daemon
 
+import android.os.SystemClock
+import com.framescope.monitor.core.FpsState
 import com.framescope.monitor.metrics.LayerKind
+import com.framescope.monitor.metrics.ReadingHold
 import com.framescope.monitor.metrics.classifyLayer
 import com.framescope.monitor.metrics.computeFrameStats
 import com.framescope.monitor.metrics.layerNamesFor
@@ -22,17 +25,41 @@ internal interface TelemetrySource {
 
 internal class DaemonTelemetry : TelemetrySource {
     private val fpsCollector = DaemonFpsCollector()
+    private val readingHold = ReadingHold()
     private var previousCpu = emptyMap<Int, Pair<Long, Long>>()
 
     override fun collect(): DaemonFrame {
         val pkg = foregroundPackage()
-        val fps = fpsCollector.sample(pkg)
+        val nowMs = System.currentTimeMillis()
+        val measured = fpsCollector.sample(pkg)
+        var carriedAgeMs = 0L
+        val fps = if (measured != null) {
+            readingHold.publish(
+                FpsState(
+                    fps = measured.first,
+                    frameTimeMs = measured.second,
+                    valid = true,
+                    measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos()
+                ),
+                pkg,
+                nowMs
+            )
+            measured
+        } else {
+            // A missed shell poll is not a stopped game. Carry the last real
+            // reading for the same app, with its age, until the shared hold
+            // limit is reached. An app switch still clears it immediately.
+            val held = readingHold.onFailedPoll(pkg, nowMs, SystemClock.elapsedRealtimeNanos())
+            carriedAgeMs = held?.sampleAgeMs ?: 0L
+            held?.takeIf { it.valid && it.fps > 0f }?.let { it.fps to it.frameTimeMs }
+        }
         val cpu = cpuLoads()
         return DaemonFrame(
-            timestampMs = System.currentTimeMillis(),
+            timestampMs = nowMs,
             foregroundPackage = pkg,
             fps = fps?.first,
             frameTimeMs = fps?.second,
+            sampleAgeMs = carriedAgeMs,
             cpuPercent = cpu.first,
             coreLoads = cpu.second,
             coreFreqMHz = coreFrequencies(cpu.second.size),
@@ -166,7 +193,7 @@ internal class DaemonTelemetry : TelemetrySource {
 
     private fun String.readKb(label: String): Long? =
         takeIf { startsWith("$label:") }
-            ?.substringAfter(':').trim().split(Regex("\\s+")).firstOrNull()?.toLongOrNull()
+            ?.substringAfter(':')?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.toLongOrNull()
 
     private fun File.readTextOrNull(): String? = runCatching { readText() }.getOrNull()
 

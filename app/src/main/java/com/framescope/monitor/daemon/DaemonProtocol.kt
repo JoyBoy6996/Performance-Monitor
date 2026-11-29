@@ -21,6 +21,7 @@ internal object DaemonProtocol {
         put("pkg", frame.foregroundPackage)
         putFloat("fps", frame.fps)
         putFloat("ft", frame.frameTimeMs)
+        if (frame.sampleAgeMs > 0L) put("age", frame.sampleAgeMs)
         putFloat("cpu", frame.cpuPercent)
         putFloats("cores", frame.coreLoads)
         putInts("freqs", frame.coreFreqMHz)
@@ -43,6 +44,7 @@ internal object DaemonProtocol {
             foregroundPackage = obj.optString("pkg").takeIf { it.isNotBlank() },
             fps = obj.optFloat("fps"),
             frameTimeMs = obj.optFloat("ft"),
+            sampleAgeMs = obj.optLong("age", 0L).coerceAtLeast(0L),
             cpuPercent = obj.optFloat("cpu"),
             coreLoads = obj.optFloats("cores"),
             coreFreqMHz = obj.optInts("freqs"),

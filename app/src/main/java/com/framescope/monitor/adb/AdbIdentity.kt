@@ -70,7 +70,7 @@ internal class AdbIdentity(context: Context) {
         val extensions = CertificateExtensions().apply {
             set(
                 "SubjectKeyIdentifier",
-                SubjectKeyIdentifierExtension(KeyIdentifier(generated.publicKey).identifier)
+                SubjectKeyIdentifierExtension(KeyIdentifier(generated.public).identifier)
             )
             set("PrivateKeyUsage", PrivateKeyUsageExtension(notBefore, notAfter))
         }
@@ -79,7 +79,7 @@ internal class AdbIdentity(context: Context) {
             set("serialNumber", CertificateSerialNumber(SecureRandom().nextInt() and Int.MAX_VALUE))
             set("algorithmID", CertificateAlgorithmId(AlgorithmId.get(algorithm)))
             set("subject", CertificateSubjectName(name))
-            set("key", CertificateX509Key(generated.publicKey))
+            set("key", CertificateX509Key(generated.public))
             set("validity", CertificateValidity(notBefore, notAfter))
             set("issuer", CertificateIssuerName(name))
             set("extensions", extensions)
@@ -88,7 +88,7 @@ internal class AdbIdentity(context: Context) {
 
         keyFile.writeBytes(generated.private.encoded)
         certFile.writeBytes(cert.encoded)
-        return Identity(KeyPair(generated.publicKey, generated.private), cert)
+        return Identity(KeyPair(generated.public, generated.private), cert)
     }
 
     private companion object {

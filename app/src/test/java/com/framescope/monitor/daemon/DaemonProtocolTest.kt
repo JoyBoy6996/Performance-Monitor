@@ -17,6 +17,7 @@ class DaemonProtocolTest {
             foregroundPackage = "com.pubg.imobile",
             fps = 118.7f,
             frameTimeMs = 8.4f,
+            sampleAgeMs = 900L,
             cpuPercent = 78f,
             coreLoads = listOf(80f, null, 61f),
             coreFreqMHz = listOf(2_800, null, 1_900),

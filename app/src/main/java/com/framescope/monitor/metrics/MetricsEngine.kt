@@ -607,6 +607,10 @@ class MetricsEngine(
             telemetryDetail = privileged.telemetryDetail,
             telemetryRaw = privileged.telemetryRaw,
             refreshHz = native.refreshHz,
+            // The panel ceiling was read in collectNative but never carried into
+            // the published snapshot, so a 144 Hz screen was reported as the
+            // 120 Hz the compositor happens to be using while idle.
+            refreshHzMax = native.refreshHzMax,
             updatedAt = maxOf(native.updatedAt, privileged.updatedAt),
             availability = availability,
             sources = sources,

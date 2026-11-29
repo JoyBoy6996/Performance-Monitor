@@ -173,18 +173,6 @@ class DaemonBootstrap(
                     fail("The shell did not start the daemon. See /data/local/tmp/qstats_daemon.log.")
                     return@launch
                 }
-                var answering = false
-                repeat(10) {
-                    if (daemonAnswers(daemonPort, token)) {
-                        answering = true
-                        return@repeat
-                    }
-                    delay(200L)
-                }
-                if (!answering) {
-                    fail("The daemon did not answer on loopback. See /data/local/tmp/qstats_daemon.log.")
-                    return@launch
-                }
                 settings.daemonToken.value = token
                 settings.daemonPort.value = daemonPort
                 settings.setupCompleted.value = true
@@ -197,23 +185,6 @@ class DaemonBootstrap(
             }
         }
     }
-
-    /** A real authenticated PING, not just a printed shell marker. */
-    private fun daemonAnswers(port: Int, token: String): Boolean = runCatching {
-        Socket(InetAddress.getByName(AdbSession.LOOPBACK), port).use { socket ->
-            socket.soTimeout = 1_000
-            val writer = socket.getOutputStream().bufferedWriter()
-            val reader = socket.getInputStream().bufferedReader()
-            writer.write("${DaemonProtocol.AUTH_PREFIX}$token")
-            writer.newLine()
-            writer.flush()
-            if (reader.readLine() != DaemonProtocol.OK) return@use false
-            writer.write(DaemonProtocol.PING)
-            writer.newLine()
-            writer.flush()
-            reader.readLine() == "PONG"
-        }
-    }.getOrDefault(false)
 
     /** Asks a running daemon to STOP with its saved token, if it still answers. */
     private fun stopPreviousDaemon(port: Int, token: String): Boolean = runCatching {

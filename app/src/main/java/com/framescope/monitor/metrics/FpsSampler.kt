@@ -366,6 +366,14 @@ class FpsSampler(
         // from its own layer instead of switching to Qstats' own windows.
         val pkg = targetForMeasurement(detected, ownPackage, remembered, rememberedFresh)
 
+        // The active-layer probe below settles its reading before game detection
+        // runs, using the classification left by the previous poll. When the
+        // target is no longer the last measured game, this poll is a home screen
+        // or a normal app: a real 138 is 138, never a game's 120. A game that is
+        // still in front keeps its classification, so the game path and all of
+        // its caps stay exactly as they were.
+        if (measuringGame && pkg != remembered) measuringGame = false
+
         if (pkg.isNullOrBlank()) {
             return publishUnavailable(
                 source = "no source",

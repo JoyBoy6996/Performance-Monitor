@@ -56,7 +56,6 @@ class OverlayService : Service() {
     private var fpsText: TextView? = null
     private var unitText: TextView? = null
     private var frameText: TextView? = null
-    private var refreshText: TextView? = null
     private var recText: TextView? = null
     private var pillBackground: GradientDrawable? = null
     private var titleText: TextView? = null
@@ -240,12 +239,6 @@ class OverlayService : Service() {
             textSize = 9f * currentScale
         }
         frameText = OverlayViews.value(this, "", Color.parseColor("#CBD5E1"), 11f * currentScale)
-        // The rate of the panel itself. A phone that runs at 144 Hz and a game
-        // that gives 115 fps are two different numbers, and only the first one
-        // says what the phone could do.
-        refreshText = OverlayViews.label(this, "", Color.parseColor("#94A3B8")).apply {
-            textSize = 9f * currentScale
-        }
 
         layout.addView(recText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -256,11 +249,12 @@ class OverlayService : Service() {
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = OverlayViews.dp(this@OverlayService, 3f) })
+        // The pill shows the reading and its frame time. The refresh rate of the
+        // panel is not a reading of the app, so it has no place here: a pill that
+        // says "80.6 FPS 12.4 ms 120 Hz" mixes the game with the screen. With the
+        // last child gone the 12 dp end padding is now the whole right edge, so
+        // the pill keeps its balance without a trailing gap.
         layout.addView(frameText, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = OverlayViews.dp(this@OverlayService, 6f) })
-        layout.addView(refreshText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = OverlayViews.dp(this@OverlayService, 6f) })
@@ -269,8 +263,6 @@ class OverlayService : Service() {
     }
 
     private fun buildRtss(settings: AppSettings) {
-        // Only the pill shows the rate of the panel next to the number.
-        refreshText = null
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = OverlayViews.dp(this@OverlayService, 8f * currentScale)
@@ -309,7 +301,6 @@ class OverlayService : Service() {
     }
 
     private fun buildStandard(settings: AppSettings) {
-        refreshText = null
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = OverlayViews.dp(this@OverlayService, 10f * currentScale)
@@ -630,14 +621,6 @@ class OverlayService : Service() {
         // Cap changes are only written into the completed match record; the
         // live pill shows the measured FPS and frame time, not a cap guess.
         frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, fpsState.valid)
-
-        // The rate of the panel. The number of the game and the number the
-        // phone could show are two different things, and a phone that runs at
-        // 144 Hz says so on the pill.
-        refreshText?.text = panelRateLabel(
-            system.refreshHzMax?.finiteOrNull(),
-            system.refreshHz?.finiteOrNull()
-        )
 
         if (fpsState.history.isNotEmpty()) {
             graphView?.setValues(fpsState.history, target.toFloat())

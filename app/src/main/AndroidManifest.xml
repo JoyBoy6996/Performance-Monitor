@@ -23,8 +23,49 @@
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="com.cibc.cibcmobile" />
+        <package android:name="com.rbc.rbcmobile" />
+        <package android:name="com.td.tdinsurance" />
+        <package android:name="ca.td.app" />
+        <package android:name="com.bmo.bmomobile" />
+        <package android:name="com.scotiabank.scotiatrust" />
+        <package android:name="com.desjardins.mobile" />
+        <package android:name="com.tangerine.mobile" />
+        <package android:name="com.wealth.one" />
+        <package android:name="com.td.canada" />
+        <package android:name="com.hrbc.hrbc" />
+        <package android:name="com.icbc.canada" />
+        <package android:name="com.jade.canada" />
+        <package android:name="com.att.canada" />
+        <package android:name="com.chase.sig.android" />
+        <package android:name="com.bankofamerica.cashpro" />
+        <package android:name="com.wf.wellsfargomobile" />
+        <package android:name="com.usaa.mobile.android.usaa" />
+        <package android:name="com.citi.citimobile" />
+        <package android:name="com.paypal.android.p2pmobile" />
+        <package android:name="com.venmo" />
+        <package android:name="com.squareup.cash" />
+        <package android:name="com.revolut.revolut" />
+        <package android:name="com.monzo.monzo" />
+        <package android:name="com.starlingbank.android" />
+        <package android:name="com.barclays.android.barclays" />
+        <package android:name="com.hsbc.hsbc" />
+        <package android:name="com.lloydsbank.android" />
+        <package android:name="com.natwest.android" />
+        <package android:name="com.anz.android" />
+        <package android:name="com.cmb.android" />
+        <package android:name="de.schildbach.wallet" />
+        <package android:name="com.google.android.apps.walletnfcrel" />
+        <package android:name="com.samsung.android.wallet" />
+        <package android:name="com.mcafee.mcafee" />
+        <package android:name="com.bitdefender.security" />
+    </queries>
 
     <application
         android:name=".FrameScopeApp"

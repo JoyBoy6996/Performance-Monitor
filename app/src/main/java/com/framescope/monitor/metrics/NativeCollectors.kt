@@ -187,8 +187,11 @@ class NativeCollectors(private val context: Context) {
         val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
             ?: return null
         val value = runCatching { manager.getIntProperty(id) }.getOrNull() ?: return null
-        // The manager answers with Int.MIN_VALUE when it does not know.
-        if (value == Int.MIN_VALUE || value == 0) return null
+        // The manager answers with Int.MIN_VALUE when it does not know. Zero is
+        // a real reading: an empty battery is 0%, and a phone that is not
+        // drawing current reports 0 amps. Treating it as unknown used to hide
+        // a genuinely flat battery.
+        if (value == Int.MIN_VALUE) return null
         return value
     }
 

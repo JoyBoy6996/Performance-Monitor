@@ -43,7 +43,12 @@ internal class DaemonServer(
         thread(name = "qstats-daemon-accept", isDaemon = true) {
             while (running.get()) {
                 val socket = runCatching { server?.accept() }.getOrNull() ?: break
-                Client(socket).serve()
+                // Serving the client inline held the accept loop hostage: one
+                // authenticated peer that kept its socket open blocked every
+                // later connection until it disconnected.
+                thread(name = "qstats-daemon-client", isDaemon = true) {
+                    Client(socket).serve()
+                }
             }
         }
     }

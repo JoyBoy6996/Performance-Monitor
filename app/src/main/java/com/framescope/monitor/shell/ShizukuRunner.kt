@@ -74,6 +74,7 @@ private object RealShizukuPlatform : ShizukuPlatform {
 
 internal object ShizukuRetryPolicy {
     const val MAX_ATTEMPTS = 5
+    const val BIND_TIMEOUT_MS = 8_000L
     private const val BASE_DELAY_MS = 1_000L
     private const val MAX_DELAY_MS = 30_000L
 
@@ -86,7 +87,8 @@ class ShizukuRunner private constructor(
     private val context: Context? = null,
     private var mockService: IShizukuService?,
     private val shizukuPlatform: ShizukuPlatform,
-    private val retryDelayMillis: (Int) -> Long
+    private val retryDelayMillis: (Int) -> Long,
+    private val bindTimeoutMillis: Long = ShizukuRetryPolicy.BIND_TIMEOUT_MS
 ) : ShellRunner {
 
     constructor(context: Context? = null, mockService: IShizukuService? = null) :
@@ -95,8 +97,9 @@ class ShizukuRunner private constructor(
     internal constructor(
         context: Context?,
         shizukuPlatform: ShizukuPlatform,
-        retryDelayMillis: (Int) -> Long = ShizukuRetryPolicy::delayMillis
-    ) : this(context, null, shizukuPlatform, retryDelayMillis)
+        retryDelayMillis: (Int) -> Long = ShizukuRetryPolicy::delayMillis,
+        bindTimeoutMillis: Long = ShizukuRetryPolicy.BIND_TIMEOUT_MS
+    ) : this(context, null, shizukuPlatform, retryDelayMillis, bindTimeoutMillis)
 
     enum class ConnectionState {
         NOT_RUNNING,
@@ -155,6 +158,7 @@ class ShizukuRunner private constructor(
         var binder: IBinder? = null
         var deathRecipient: IBinder.DeathRecipient? = null
         var verificationJob: Job? = null
+        var watchdogJob: Job? = null
     }
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, resultCode ->
@@ -162,6 +166,9 @@ class ShizukuRunner private constructor(
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        // A binder that comes back is a new external opportunity, not another
+        // attempt in the budget that was spent while Shizuku was gone.
+        resetRetryBudget()
         checkAndBind(allowExhaustedRetry = true, forceAttempt = true)
     }
 
@@ -172,10 +179,21 @@ class ShizukuRunner private constructor(
     internal fun handlePermissionResult(requestCode: Int, resultCode: Int) {
         if (requestCode != REQUEST_CODE) return
         if (resultCode == PackageManager.PERMISSION_GRANTED) {
+            val alreadyReady = synchronized(lifecycleLock) {
+                _connectionState.value == ConnectionState.READY && service != null
+            }
             _connectionDetails.update { it.copy(permissionGranted = true) }
-            _connectionState.value = ConnectionState.CONNECTING
-            _errorMessage.value = "Shizuku permission granted. Connecting to UserService."
-            if (context != null) checkAndBind(allowExhaustedRetry = true, forceAttempt = true)
+            // Shizuku can report GRANTED again for a permission that is already
+            // in use. Dropping READY back to CONNECTING here makes every metric
+            // briefly unavailable and can cancel a healthy UserService binding.
+            if (!alreadyReady) {
+                _connectionState.value = ConnectionState.CONNECTING
+                _errorMessage.value = "Shizuku permission granted. Connecting to UserService."
+            }
+            if (context != null) {
+                resetRetryBudget()
+                checkAndBind(allowExhaustedRetry = true, forceAttempt = true)
+            }
         } else {
             handlePermissionDenied(
                 "Shizuku permission was denied. Grant Qstats access in Shizuku to continue."
@@ -215,7 +233,11 @@ class ShizukuRunner private constructor(
             retryJob = null
             current
         }
-        attempt?.let { releaseAttempt(it, remove = false) }
+        // permission denied is a revocation of access, not a temporary service
+        // hiccup. Remove the registration so a later grant creates a clean
+        // UserService instead of reconnecting to a binding made with the old
+        // permission state.
+        attempt?.let { releaseAttempt(it, remove = true) }
     }
 
     init {
@@ -384,17 +406,47 @@ class ShizukuRunner private constructor(
         }
 
     private fun noteBindingCallback(attempt: BindingAttempt) {
-        synchronized(lifecycleLock) { attempt.callbackObserved = true }
+        synchronized(lifecycleLock) {
+            attempt.callbackObserved = true
+            attempt.watchdogJob?.cancel()
+            attempt.watchdogJob = null
+        }
     }
 
     private fun completeBindingCall(attempt: BindingAttempt, accepted: Boolean) {
-        val releaseRequested = synchronized(lifecycleLock) {
+        var releaseRequested = false
+        var removeWhenReleased = false
+        var armWatchdog = false
+        synchronized(lifecycleLock) {
             attempt.bindingCallInProgress = false
             attempt.bindingAccepted = accepted
-            if (attempt.releaseRequested) attempt.removeWhenReleased else null
+            releaseRequested = attempt.releaseRequested
+            removeWhenReleased = attempt.removeWhenReleased
+            // `bindUserService` can return without ever calling the connection
+            // back on some ROMs. Without a watchdog that leaves CONNECTING
+            // forever and no metric path can recover.
+            armWatchdog = accepted && !releaseRequested && !attempt.callbackObserved && !cleanedUp
         }
-        if (releaseRequested != null) {
-            releaseAttempt(attempt, remove = releaseRequested)
+        if (armWatchdog) armBindingWatchdog(attempt)
+        // A release that arrived while bindUserService was still on the stack
+        // has to be completed here. `remove = false` is a real request too;
+        // returning null for it leaked the binding and blocked reconnection.
+        if (releaseRequested) releaseAttempt(attempt, remove = removeWhenReleased)
+    }
+
+    private fun armBindingWatchdog(attempt: BindingAttempt) {
+        attempt.watchdogJob?.cancel()
+        attempt.watchdogJob = connectionScope.launch {
+            delay(bindTimeoutMillis.coerceAtLeast(1L))
+            val timedOut = synchronized(lifecycleLock) {
+                activeBinding === attempt && !attempt.callbackObserved && !cleanedUp
+            }
+            if (timedOut) {
+                failBindingAttempt(
+                    attempt,
+                    "Shizuku UserService did not respond to binding within ${bindTimeoutMillis}ms"
+                )
+            }
         }
     }
 
@@ -530,6 +582,13 @@ class ShizukuRunner private constructor(
         if (shouldRetry) scheduleReconnect()
     }
 
+    /** An outside recovery event earns a fresh retry budget. */
+    private fun resetRetryBudget() {
+        synchronized(lifecycleLock) {
+            retryAttempts = 0
+        }
+    }
+
     private fun scheduleReconnect() {
         synchronized(lifecycleLock) {
             if (cleanedUp || mockService != null || retryJob?.isActive == true) return
@@ -564,6 +623,8 @@ class ShizukuRunner private constructor(
         activeBinding = null
         bindingReleaseInProgress = true
         attempt.verificationJob?.cancel()
+        attempt.watchdogJob?.cancel()
+        attempt.watchdogJob = null
         unlinkAttemptDeathRecipientLocked(attempt)
         return true
     }
@@ -593,6 +654,8 @@ class ShizukuRunner private constructor(
             attempt.removeWhenReleased = attempt.removeWhenReleased || remove
             if (attempt.bindingCallInProgress) return
             attempt.released = true
+            attempt.watchdogJob?.cancel()
+            attempt.watchdogJob = null
             attempt.bindingAccepted || attempt.callbackObserved
         }
         try {
@@ -657,6 +720,7 @@ class ShizukuRunner private constructor(
         }.getOrDefault(false)
         if (alreadyGranted) {
             _connectionDetails.update { it.copy(permissionGranted = true, binderAvailable = true) }
+            resetRetryBudget()
             checkAndBind(allowExhaustedRetry = true, forceAttempt = true)
             return@withContext true
         }

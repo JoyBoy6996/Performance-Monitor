@@ -460,11 +460,34 @@ private fun kindPriority(kind: LayerKind): Int = when (kind) {
  * the counter of any one layer. A layer of the home screen draws a handful
  * of frames and then stands still while the display keeps presenting.
  */
-internal fun displayPresentedFrames(dump: String): Long? =
+private val TOTAL_FRAMES_RE = Regex("""totalFrames\s*=\s*(\d+)""")
+
+/**
+ * The counter of the display itself: the frames the screen presented.
+ *
+ * A current build prints that counter as a plain `totalFrames` in the global
+ * section, before the first `layerName`. It also prints `totalFrames` for every
+ * layer. The marker is therefore the only way to tell the two apart; reading
+ * the first `totalFrames` reports the whole screen as one app.
+ */
+internal fun displayPresentedFrames(dump: String): Long? {
+    // The old format named the counter explicitly.
     Regex("""Total frames rendered:\s*(\d+)""").find(dump)
         ?.groupValues?.get(1)?.toLongOrNull()
+        ?.let { return it }
+
+    val layerStart = dump.indexOf("layerName = ")
+    if (layerStart < 0) return null
+    return TOTAL_FRAMES_RE.find(dump.substring(0, layerStart))
+        ?.groupValues?.get(1)?.toLongOrNull()
+}
 
 /** The counter of the first layer in the dump: the frames that layer drew. */
-internal fun layerPresentedFrames(dump: String): Long? =
-    Regex("""totalFrames\s*=\s*(\d+)""").find(dump)
+internal fun layerPresentedFrames(dump: String): Long? {
+    val layerStart = dump.indexOf("layerName = ")
+    // Without a marker this is an old dump, where the first counter belongs to
+    // the layer. With one, only the part after it can be a layer counter.
+    val region = if (layerStart >= 0) dump.substring(layerStart) else dump
+    return TOTAL_FRAMES_RE.find(region)
         ?.groupValues?.get(1)?.toLongOrNull()
+}

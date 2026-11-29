@@ -247,6 +247,30 @@ class LatencyParserTest {
     }
 
     @Test
+    fun aTrimmedSweepBlockKeepsItsRefreshHeader() {
+        // This is what the shell sends after the header is preserved and only
+        // the oldest frame rows are dropped. The period belongs to the panel;
+        // the first row is an old frame, not another period.
+        val period = 6_944_444L
+        val rows = Array(60) { i ->
+            val t = 1_000_000_000L + (68 + i) * period
+            longArrayOf(t, t + 1L, 0L)
+        }
+        val dump = buildString {
+            appendLine("@@@SurfaceView[com.example.game/Main](BLAST)#0")
+            appendLine(period.toString())
+            rows.forEach { appendLine(it.joinToString(" ")) }
+        }
+
+        val samples = parseLayerLatencies(dump)
+
+        assertEquals(1, samples.size)
+        assertEquals(period, samples[0].refreshPeriodNs)
+        assertEquals(60, samples[0].presents.size)
+        assertEquals(rows[0][1], samples[0].presents.first())
+    }
+
+    @Test
     fun aDumpWhereEveryColumnIsTooFastIsRefused() {
         val period = 6_944_444L
         val dump = buildString {

@@ -20,7 +20,8 @@ class ShellCommandsTest {
         // home screen show "--" forever.
         assertTrue(command.contains("Total frames rendered"))
         assertTrue(command.contains("totalFrames"))
-        assertTrue(command.contains("grep -m2"))
+        assertTrue(command.contains("layerName = "))
+        assertTrue(command.contains("grep -m 6"))
         assertFalse(command.contains("awk"))
     }
 

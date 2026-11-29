@@ -199,6 +199,10 @@ class OverlayService : Service() {
         graphView = null
         recText = null
         pillBackground = null
+        // A rebuild is also how a permission change reaches the service. If the
+        // user revoked the overlay while a view was attached, the early return
+        // below used to leave that view on the screen with no live references.
+        removeOverlay()
         if (!Settings.canDrawOverlays(this)) return
 
         val app = applicationContext as? FrameScopeApp ?: return
@@ -220,7 +224,6 @@ class OverlayService : Service() {
 
         rowViews.clear()
         rowLabels.clear()
-        removeOverlay()
 
         when (currentStyle) {
             OverlayStyle.PILL -> buildPill(settings)

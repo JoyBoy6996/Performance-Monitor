@@ -89,8 +89,15 @@ object ShellCommands {
             // The rows are oldest first, so the newest frames are at the END of the
             // dump. A sweep of many layers keeps them to stay inside what a shell
             // call can carry; one layer is asked for its whole dump.
+            //
+            // The FIRST line is the panel refresh period, not a frame row, and
+            // the parser needs it to reject columns that advance faster than the
+            // panel refreshes. `tail -n 60` silently dropped it, so the first
+            // frame was read as the period and the whole layer was rejected.
+            // Read that line separately and keep it in front of the trimmed rows.
             "echo '@@@$name'\n" +
-                "dumpsys SurfaceFlinger --latency '$name' 2>/dev/null | tail -n 60"
+                "dumpsys SurfaceFlinger --latency '$name' 2>/dev/null | " +
+                "{ IFS= read -r period; printf '%s\\n' \"\$period\"; tail -n 60; }"
         }
     }
 
@@ -131,7 +138,11 @@ object ShellCommands {
      */
     fun surfaceTotalFrames(): String =
         "dumpsys SurfaceFlinger --timestats -dump 2>/dev/null | " +
-            "grep -m2 -E 'Total frames rendered|totalFrames'"
+            // The `layerName` marker is what tells the parser where the display's
+            // own `totalFrames` ends and a layer's `totalFrames` begins. Taking
+            // only the two matching numbers used to hand it the global counter
+            // as if it belonged to the app.
+            "grep -m 6 -E 'layerName = |Total frames rendered|totalFrames'"
 
     /**
      * The counters of one app, without the counters of every other app.
@@ -149,7 +160,10 @@ object ShellCommands {
     fun surfaceTimeStatsDumpOf(packageName: String): String {
         val pkg = packageName.replace("'", "").replace("\\", "")
         return "dumpsys SurfaceFlinger --timestats -dump 2>/dev/null | " +
-            "grep -B 6 -A 14 -F '$pkg'; " +
+            // A layer block has nine jank lines and three SetFrameRate lines
+            // before `averageFPS`. Fourteen following lines cut that value off
+            // and the counter looked like a game that never measured a rate.
+            "grep -B 6 -A 40 -F '$pkg'; " +
             "echo $TIMESTATS_END_MARKER"
     }
 

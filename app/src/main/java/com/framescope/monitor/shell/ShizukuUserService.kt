@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Process
 import androidx.annotation.Keep
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -190,6 +191,7 @@ class ShizukuUserService : IShizukuService.Stub {
             }
             join(stdoutThread, if (completed) 1_000L else 250L)
             join(stderrThread, if (completed) 1_000L else 250L)
+            closeDrainsIfStuck(process, stdoutThread, stderrThread)
 
             val status = when {
                 cancelled -> ShellExecutionStatus.CANCELLED
@@ -230,6 +232,11 @@ class ShizukuUserService : IShizukuService.Stub {
             }
             join(stdoutThread, 250L)
             join(stderrThread, 250L)
+            // A child process can leave a grandchild holding the pipe after
+            // the shell itself exited. The drain threads are blocked in read()
+            // and would live until that grandchild exits, so close the streams
+            // after giving normal EOF a chance to arrive.
+            closeDrainsIfStuck(process, stdoutThread, stderrThread)
             if (interrupted) Thread.currentThread().interrupt()
         }
     }
@@ -293,6 +300,27 @@ class ShizukuUserService : IShizukuService.Stub {
             thread.join(timeoutMs)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
+        }
+    }
+
+    /** Unblock drain threads that are still waiting on a pipe held by a child. */
+    private fun closeDrainsIfStuck(
+        process: java.lang.Process?,
+        stdoutThread: Thread?,
+        stderrThread: Thread?
+    ) {
+        if (stdoutThread?.isAlive != true && stderrThread?.isAlive != true) return
+        closeQuietly(process?.inputStream)
+        closeQuietly(process?.errorStream)
+        join(stdoutThread, 250L)
+        join(stderrThread, 250L)
+    }
+
+    private fun closeQuietly(stream: Closeable?) {
+        try {
+            stream?.close()
+        } catch (_: IOException) {
+            // The stream is already closed or the process is gone.
         }
     }
 

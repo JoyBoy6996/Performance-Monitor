@@ -35,6 +35,22 @@ class DisplayCounterTest {
     }
 
     @Test
+    fun `a modern global counter is not read as a layer counter`() {
+        // Current SurfaceFlinger prints the same field name for the device-wide
+        // total and for every layer. The `layerName` marker separates them.
+        val modern = """
+            totalFrames = 48210
+            layerName = SurfaceView[com.pubg.imobile/Main](BLAST)#0
+            totalFrames = 8112
+            layerName = SurfaceView[com.android.systemui]Splash Screen#0
+            totalFrames = 2
+        """.trimIndent()
+
+        assertEquals(48210L, displayPresentedFrames(modern))
+        assertEquals(8112L, layerPresentedFrames(modern))
+    }
+
+    @Test
     fun `a dump without either counter answers nothing`() {
         assertNull(displayPresentedFrames("nothing here"))
         assertNull(layerPresentedFrames("nothing here"))

@@ -235,15 +235,43 @@ class TimeStatsTest {
         val readings = TimeStats.readAllUnfiltered(switched)
 
         assertEquals(2, readings.size)
-        // The two blocks share a layer and a uid, so they share a key: the
-        // second counter restarted and the baseline logic detects that by the
-        // frames going backwards.
-        assertEquals(1, readings.map { it.key }.distinct().size)
+        // They share a layer and a uid, but SurfaceFlinger keys its table by
+        // the rates and the frame-rate mode too. Giving both counters one key
+        // makes the baseline belong to a counter that no longer exists.
+        assertEquals(2, readings.map { it.key }.distinct().size)
         assertEquals(90, readings[0].renderRate)
         assertEquals(120, readings[1].renderRate)
         assertEquals(144, readings[0].displayRefreshRate)
         assertEquals(120, readings[1].displayRefreshRate)
         assertEquals(10234, readings[0].uid)
+    }
+
+    @Test
+    fun `two game modes of the same layer are two different counters`() {
+        val modes = """
+            displayRefreshRate = 120 fps
+            renderRate = 120 fps
+            uid = 10234
+            layerName = SurfaceView[com.pubg.imobile/Main](BLAST)#0
+            packageName = com.pubg.imobile
+            gameMode = Supported
+            totalFrames = 900
+
+            displayRefreshRate = 120 fps
+            renderRate = 120 fps
+            uid = 10234
+            layerName = SurfaceView[com.pubg.imobile/Main](BLAST)#0
+            packageName = com.pubg.imobile
+            gameMode = Unsupported
+            totalFrames = 30
+        """.trimIndent()
+
+        val readings = TimeStats.readAllUnfiltered(modes)
+
+        assertEquals(2, readings.size)
+        assertEquals("Supported", readings[0].gameMode)
+        assertEquals("Unsupported", readings[1].gameMode)
+        assertEquals(2, readings.map { it.key }.distinct().size)
     }
 
     @Test

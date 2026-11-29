@@ -506,14 +506,17 @@ class ShellHub(
      */
     suspend fun execTelemetry(command: String, timeoutMs: Long = 8_000): ShellResult = withContext(Dispatchers.IO) {
         if (hasPrivilegedShell()) {
-            _telemetryShell.value = "Shizuku"
             try {
                 val result = shizukuRunner.exec(command, timeoutMs)
+                // The label is an observation of the answer, not of the route
+                // that was tried. A failed UserService read has no shell.
+                _telemetryShell.value = "Shizuku"
                 _lastError.value = null
                 return@withContext result
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                _telemetryShell.value = "None"
                 _lastError.value = e.message ?: "Shizuku telemetry read failed"
                 throw e
             }

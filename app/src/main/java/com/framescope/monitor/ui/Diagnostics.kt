@@ -80,7 +80,7 @@ object Diagnostics {
             "dumpsys SurfaceFlinger --latency 2>/dev/null | head -1",
             "echo '--- counters of $app ---'",
             "dumpsys SurfaceFlinger --timestats -dump 2>/dev/null | " +
-                "grep -B 6 -A 14 -F '$app' | head -50",
+                "grep -B 6 -A 40 -F '$app' | head -80",
             "echo '--- counter summary ---'",
             "dumpsys SurfaceFlinger --timestats -dump 2>/dev/null | " +
                 "grep -E 'layerName = |totalFrames = |renderRate = |displayRefreshRate = ' | head -60",

@@ -1,5 +1,6 @@
 package com.framescope.monitor.shell
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -287,6 +288,11 @@ class AdbTcpRunner(
             failureCount = 0
             lastError = null
             res
+        } catch (e: CancellationException) {
+            // Cancelling a poll is not a bridge failure. Wrapping it in
+            // ShellUnavailable kept the mutex holder waiting and closed a
+            // perfectly healthy session.
+            throw e
         } catch (e: Exception) {
             lastError = e.message ?: "The ADB command failed"
             closeSession()

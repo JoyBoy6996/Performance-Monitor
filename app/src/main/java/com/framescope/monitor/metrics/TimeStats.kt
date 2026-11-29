@@ -62,7 +62,9 @@ object TimeStats {
         /** The package SurfaceFlinger names for this layer, when it prints one. */
         val packageName: String? = null,
         /** The uid that SurfaceFlinger records for the layer. */
-        val uid: Int? = null
+        val uid: Int? = null,
+        /** The frame-rate mode SurfaceFlinger records for this counter. */
+        val gameMode: String? = null
     ) {
 
         /**
@@ -77,7 +79,13 @@ object TimeStats {
          * not print.
          */
         val key: String
-            get() = "$layer|${uid ?: 0}"
+            get() = listOf(
+                "layer=$layer",
+                "uid=${uid ?: 0}",
+                "refresh=${displayRefreshRate ?: 0}",
+                "render=${renderRate ?: 0}",
+                "mode=${gameMode.orEmpty()}"
+            ).joinToString("|")
     }
 
     /** `key = value`, as every line of the text is written. */
@@ -146,7 +154,8 @@ object TimeStats {
                     displayRefreshRate = fpsValue(fields["displayrefreshrate"]),
                     packageName = fields["packagename"]
                         ?.takeIf { it.isNotBlank() && it != "none" },
-                    uid = fields["uid"]?.takeWhile { it.isDigit() }?.toIntOrNull()
+                    uid = fields["uid"]?.takeWhile { it.isDigit() }?.toIntOrNull(),
+                    gameMode = fields["gamemode"]?.takeIf { it.isNotBlank() && it != "none" }
                 )
             }
             current = null

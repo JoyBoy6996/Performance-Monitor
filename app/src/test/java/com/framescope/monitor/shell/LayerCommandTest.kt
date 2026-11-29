@@ -56,6 +56,23 @@ class LayerCommandTest {
         assertFalse(command.contains("head -40"))
     }
 
+    /**
+     * The first line of `--latency` is the panel period, not a frame row.
+     *
+     * A plain `tail -n 60` dropped it. The parser then read the first frame
+     * timestamp as a ~1 second refresh period, rejected every real frame as
+     * "too fast", and the game appeared to draw nothing.
+     */
+    @Test
+    fun `a trimmed dump keeps the refresh period in front of the frames`() {
+        val command = ShellCommands.surfaceLatencyOfNames(listOf("SurfaceView[pkg](BLAST)#0"))
+
+        assertTrue(command.contains("read -r period"))
+        assertTrue(command.contains("printf '%s\\n' \"\$period\""))
+        assertTrue(command.indexOf("printf") < command.indexOf("tail -n 60"))
+        assertFalse(command.contains("awk"))
+    }
+
     @Test
     fun `no layer is asked twice`() {
         val command = ShellCommands.surfaceLatencyOfNames(
@@ -113,7 +130,7 @@ class LayerCommandTest {
 
         // The dump of every layer of the device does not fit in the time a
         // measurement may take, and a cut dump has lost the layers that draw.
-        assertTrue(command.contains("grep -B 6 -A 14 -F 'com.pubg.krmobile'"))
+        assertTrue(command.contains("grep -B 6 -A 40 -F 'com.pubg.krmobile'"))
         assertTrue(command.contains(ShellCommands.TIMESTATS_END_MARKER))
     }
 

@@ -26,10 +26,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * One recorded run, shown as FPS and temperature and nothing else.
+ * The full breakdown of one recorded run.
  *
- * The recording and the PDF still keep every counter. This page only shows
- * the two readings the user asked for, for old and for newly saved sessions.
+ * The run is shown as the Scene cards, from top to bottom: the same eleven
+ * cards the PDF carries, in the same order. A second summary of the same
+ * numbers used to sit above them - a summary card, a charts/table switch and
+ * a "what happened" timeline. It said the same thing twice in a different
+ * shape and pushed the cards below the fold, so it was removed.
  */
 @Composable
 fun SessionDetailScreen(
@@ -78,9 +81,11 @@ fun SessionDetailScreen(
             }
         ) {
             item {
-                // Only FPS and temperature on this page. The other counters
-                // are still recorded and are still printed in the PDF.
-                SceneFpsTemperatureOnly(session = session)
+                SceneSessionCards(
+                    session = session,
+                    threshold = threshold,
+                    onUpdateNote = onUpdateNote
+                )
             }
         }
 

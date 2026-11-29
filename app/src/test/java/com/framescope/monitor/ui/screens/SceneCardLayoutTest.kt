@@ -60,26 +60,8 @@ class SceneCardLayoutTest {
                 text.contains(legacy)
             )
         }
-        assertTrue("FPS and temperature are not on the details screen",
-            text.contains("SceneFpsTemperatureOnly("))
-        assertFalse("the other cards are still on the details screen",
+        assertTrue("the scene cards are not on the details screen",
             text.contains("SceneSessionCards("))
-    }
-
-    @Test
-    fun `the details page draws only the frame rate and temperature card`() {
-        val text = source("SceneSessionCards.kt")
-        val start = text.indexOf("fun SceneFpsTemperatureOnly")
-        assertTrue("the minimal details card is missing", start >= 0)
-        val card = text.substring(start)
-        assertTrue("the frame rate is missing", card.contains("\"FPS\" to Scene.fps"))
-        assertTrue("the temperature is missing", card.contains("\"TEMP (°C)\" to Scene.temp"))
-        listOf(
-            "Frame Time (ms)", "CPU Usage (%)", "CPU Frequency (MHz)",
-            "Power (W)", "CPU Temperature (°C)", "Device Detail", "Add a session note"
-        ).forEach { other ->
-            assertFalse("'$other' is still shown on the details page", card.contains(other))
-        }
     }
 
     @Test

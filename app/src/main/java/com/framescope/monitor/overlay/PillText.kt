@@ -1,5 +1,7 @@
 package com.framescope.monitor.overlay
 
+import com.framescope.monitor.core.FpsState
+import com.framescope.monitor.core.isFpsReadingIdle
 import kotlin.math.roundToInt
 
 /**
@@ -29,6 +31,15 @@ internal fun panelRateLabel(maxHz: Float?, nowHz: Float?): String {
  * report, where it belongs.
  */
 internal fun pillFrameTimeText(frameTimeMs: Float, valid: Boolean): String {
-    if (!valid) return ""
+    if (!valid) return "--"
     return "%.1f ms".format(frameTimeMs)
 }
+
+/**
+ * Whether the pill must show its idle value instead of a number.
+ *
+ * The pill follows the monitor, not a cache. An invalid state, `warming_up`, no
+ * provider (`NONE`) or a sample older than the shared freshness window all clear
+ * it in the same tick. A real fallback reading with its own source label stays.
+ */
+internal fun fpsShouldBeIdle(state: FpsState): Boolean = isFpsReadingIdle(state)

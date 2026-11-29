@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.framescope.monitor.core.FpsState
+import com.framescope.monitor.core.isFpsReadingIdle
 import com.framescope.monitor.core.LiveHistory
 import com.framescope.monitor.core.MetricAvailability
 import com.framescope.monitor.core.SystemMetric
@@ -676,7 +677,7 @@ fun DashboardCustomisation(
 /** The state of the frame rate in words. */
 @Composable
 fun frameRateStatus(fps: FpsState, threshold: Int): String = when {
-    !fps.valid -> "No signal"
+    isFpsReadingIdle(fps) -> "No signal"
     fps.fps >= threshold -> "Stable"
     fps.fps >= threshold * 0.75f -> "Dropping"
     else -> "Unstable"
@@ -685,7 +686,7 @@ fun frameRateStatus(fps: FpsState, threshold: Int): String = when {
 /** The colour of the state of the frame rate. */
 @Composable
 fun frameRateStatusColor(fps: FpsState, threshold: Int): Color = when {
-    !fps.valid -> MaterialTheme.status.idle
+    isFpsReadingIdle(fps) -> MaterialTheme.status.idle
     fps.fps >= threshold -> MaterialTheme.status.good
     fps.fps >= threshold * 0.75f -> MaterialTheme.status.warn
     else -> MaterialTheme.status.critical

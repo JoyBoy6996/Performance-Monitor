@@ -615,27 +615,20 @@ class OverlayService : Service() {
         // reading; how long ago it was taken is a detail of the measurement,
         // not of the game, and it kept appearing in the middle of a run.
 
-        // Scene's pill keeps the last number on screen instead of writing "--"
-        // while a shell dump is short or a surface is idle. A reading that is
-        // not valid is not a new reading, so the last real FPS and frame time
-        // stay on the pill until the next one arrives. No value is invented:
-        // before the first real sample the pill keeps its initial "--".
-        // Other styles keep their own existing invalid-state text.
-        if (currentStyle == OverlayStyle.PILL) {
-            if (fpsState.valid && fpsVal > 0f) {
-                fpsText?.text = "%.1f".format(fpsVal)
-                fpsText?.setTextColor(OverlayViews.fpsColor(fpsVal, target))
-                frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, true)
-            }
-        } else {
-            fpsText?.text = if (fpsState.valid) "%.1f".format(fpsVal) else "--"
-            fpsText?.setTextColor(OverlayViews.fpsColor(fpsVal, target))
-            frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, fpsState.valid)
-        }
+        // The pill follows the monitor's state. A cached number from a previous
+        // poll is never held: "No signal", warming up, no provider and a stale
+        // sample all show "--" here at the same moment they clear the dashboard.
+        val idle = fpsShouldBeIdle(fpsState)
+        fpsText?.text = if (idle) "--" else "%.1f".format(fpsVal)
+        fpsText?.setTextColor(
+            if (idle) Color.parseColor("#94A3B8") else OverlayViews.fpsColor(fpsVal, target)
+        )
+        frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, !idle)
 
-        if (fpsState.history.isNotEmpty()) {
-            graphView?.setValues(fpsState.history, target.toFloat())
-        }
+        graphView?.setValues(
+            if (idle) emptyList() else fpsState.history,
+            target.toFloat()
+        )
 
         val appName = (applicationContext as? FrameScopeApp)?.container?.engine?.foregroundApp?.value.orEmpty()
         titleText?.text = if (currentStyle == OverlayStyle.RTSS && appName.isNotBlank()) {
@@ -646,8 +639,8 @@ class OverlayService : Service() {
 
         // Cap is deliberately absent: it belongs to the saved session detail,
         // never to the live overlay.
-        rowViews["FPS"]?.text = if (fpsState.valid) "%.1f".format(fpsVal) else "--"
-        rowViews["FRAME"]?.text = if (fpsState.valid) "%.1f ms".format(fpsState.frameTimeMs) else "--"
+        rowViews["FPS"]?.text = if (idle) "--" else "%.1f".format(fpsVal)
+        rowViews["FRAME"]?.text = if (idle) "--" else "%.1f ms".format(fpsState.frameTimeMs)
         rowViews["CPU"]?.text = system.cpuPercent.finiteOrNull()?.let { "${it.roundToInt()}%" } ?: "--"
         rowViews["CPUF"]?.text = system.cpuFreqMHz?.let { "$it MHz" } ?: "--"
         rowViews["GPU"]?.text = system.gpuFreqMHz?.let { "$it MHz" } ?: (system.gpuName ?: "--")

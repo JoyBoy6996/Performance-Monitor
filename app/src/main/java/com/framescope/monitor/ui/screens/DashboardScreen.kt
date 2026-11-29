@@ -63,6 +63,7 @@ import com.framescope.monitor.AppContainer
 import com.framescope.monitor.BuildConfig
 import com.framescope.monitor.core.CrashLog
 import com.framescope.monitor.core.FpsState
+import com.framescope.monitor.core.isFpsReadingIdle
 import com.framescope.monitor.core.SystemMetric
 import com.framescope.monitor.core.SystemMetrics
 import com.framescope.monitor.core.deviceTemperatureC
@@ -101,6 +102,8 @@ fun DashboardScreen(
     val live by container.engine.live.collectAsState()
     val recording by container.engine.recording.collectAsState()
     val foreground by container.engine.foregroundApp.collectAsState()
+    val screenForeground by container.engine.screenForegroundApp.collectAsState()
+    val selfForeground = screenForeground == BuildConfig.APPLICATION_ID
     val status by container.hub.status.collectAsState()
     val diagnostic by container.engine.diagnostic.collectAsState()
     val liveSeries by container.engine.liveSeries.collectAsState()
@@ -170,8 +173,12 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = foreground?.let { "Monitoring $it" }
-                            ?: "Waiting for a foreground app",
+                        text = if (selfForeground) {
+                            "Standby — open an app or game to measure"
+                        } else {
+                            foreground?.let { "Monitoring $it" }
+                                ?: "Waiting for a foreground app"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -230,7 +237,7 @@ fun DashboardScreen(
                         onOpenSettings = onOpenSettings
                     )
                 }
-            } else if (!fps.valid && !diagnostic.isNullOrBlank()) {
+            } else if (!selfForeground && !fps.valid && !diagnostic.isNullOrBlank()) {
                 item {
                     AccessBanner(
                         title = "No frame data yet",
@@ -243,10 +250,11 @@ fun DashboardScreen(
             // The reading comes first. Everything below it explains the reading.
             item {
                 HeroPanel(
-                    fps = if (measuring) fps else FpsState(),
-                    layer = if (measuring) layer else null,
+                    fps = if (measuring && !selfForeground) fps else FpsState(),
+                    layer = if (measuring && !selfForeground) layer else null,
                     threshold = threshold,
-                    system = system
+                    system = system,
+                    standby = selfForeground
                 )
             }
 
@@ -265,7 +273,7 @@ fun DashboardScreen(
                 )
             }
 
-            if (foreground == BuildConfig.APPLICATION_ID) {
+            if (selfForeground) {
                 item {
                     SelfMeasureNotice()
                 }
@@ -441,11 +449,14 @@ private fun HeroPanel(
     fps: FpsState,
     layer: String?,
     threshold: Int,
-    system: SystemMetrics
+    system: SystemMetrics,
+    standby: Boolean = false
 ) {
-    val stateColor = frameRateStatusColor(fps, threshold)
+    val readingAvailable = !standby && !isFpsReadingIdle(fps)
+    val shownFps = if (readingAvailable) fps.fps else 0f
+    val stateColor = if (standby) MaterialTheme.status.idle else frameRateStatusColor(fps, threshold)
     val ceiling = maxOf(threshold * 1.6f, 90f)
-    val stateText = frameRateStatus(fps, threshold)
+    val stateText = if (standby) "Standby" else frameRateStatus(fps, threshold)
     val palette = MaterialTheme.metric
 
     Panel(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -479,14 +490,14 @@ private fun HeroPanel(
                     )
                     MiniStat(
                         label = "Cap",
-                        value = fps.detectedCapFps?.toString() ?: "--",
+                        value = fps.detectedCapFps?.takeIf { readingAvailable }?.toString() ?: "--",
                         unit = "fps",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
                     MiniStat(
                         label = "Frame time",
-                        value = if (fps.valid) String.format("%.1f", fps.frameTimeMs) else "--",
+                        value = if (readingAvailable) String.format("%.1f", fps.frameTimeMs) else "--",
                         unit = "ms",
                         color = palette.frameTime,
                         modifier = Modifier.weight(1f)
@@ -496,14 +507,16 @@ private fun HeroPanel(
                 Row(Modifier.fillMaxWidth()) {
                     MiniStat(
                         label = "1% low",
-                        value = fps.low1PercentFps?.let { String.format("%.0f", it) } ?: "--",
+                        value = fps.low1PercentFps?.takeIf { readingAvailable }
+                            ?.let { String.format("%.0f", it) } ?: "--",
                         unit = "fps",
                         color = palette.fps,
                         modifier = Modifier.weight(1f)
                     )
                     MiniStat(
                         label = "5% low",
-                        value = fps.low5PercentFps?.let { String.format("%.0f", it) } ?: "--",
+                        value = fps.low5PercentFps?.takeIf { readingAvailable }
+                            ?.let { String.format("%.0f", it) } ?: "--",
                         unit = "fps",
                         color = palette.fps,
                         modifier = Modifier.weight(1f)
@@ -531,27 +544,27 @@ private fun HeroPanel(
                 // without these cannot be judged.
                 InfoRow(
                     label = "Source",
-                    value = if (fps.valid) fps.source else "--",
+                    value = if (readingAvailable) fps.source else "--",
                     valueColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 InfoRow(
                     label = "Sample age",
-                    value = if (fps.valid) "${fps.sampleAgeMs} ms" else "--",
+                    value = if (readingAvailable) "${fps.sampleAgeMs} ms" else "--",
                     valueColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 InfoRow(
                     label = "Measured over",
-                    value = if (fps.valid) "${fps.measurementWindowMs} ms" else "--",
+                    value = if (readingAvailable) "${fps.measurementWindowMs} ms" else "--",
                     valueColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (!fps.capCause.isNullOrBlank()) {
+                if (readingAvailable && !fps.capCause.isNullOrBlank()) {
                     InfoRow(
                         label = "Cap cause",
                         value = fps.capCause,
                         valueColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (!fps.valid && !fps.reason.isNullOrBlank()) {
+                if (!readingAvailable && !fps.reason.isNullOrBlank()) {
                     Text(
                         text = fps.reason,
                         style = MaterialTheme.typography.bodySmall,
@@ -559,7 +572,7 @@ private fun HeroPanel(
                         modifier = Modifier.padding(top = Space.xs)
                     )
                 }
-                if (layer != null && fps.source.startsWith("SurfaceFlinger")) {
+                if (readingAvailable && layer != null && fps.source.startsWith("SurfaceFlinger")) {
                     Text(
                         text = layer,
                         style = MonoInline.copy(fontSize = 10.sp),
@@ -577,7 +590,7 @@ private fun HeroPanel(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     FpsGauge(
-                        value = fps.fps,
+                        value = shownFps,
                         target = threshold,
                         maxValue = ceiling,
                         diameter = 184.dp
@@ -588,7 +601,7 @@ private fun HeroPanel(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FpsGauge(
-                        value = fps.fps,
+                        value = shownFps,
                         target = threshold,
                         maxValue = ceiling,
                         diameter = 152.dp
@@ -602,8 +615,8 @@ private fun HeroPanel(
 }
 
 /**
- * FrameScope measures the app in front of it. When that app is FrameScope the
- * numbers describe the monitor itself, not the game.
+ * Qstats measures the app in front of it. While Qstats itself is in front the
+ * last target is paused in the background; that is standby, not a failed reading.
  */
 @Composable
 private fun SelfMeasureNotice() {
@@ -612,13 +625,13 @@ private fun SelfMeasureNotice() {
         borderColor = MaterialTheme.colorScheme.outlineVariant
     ) {
         Text(
-            text = "Measuring FrameScope itself",
+            text = "Switch to an app or game to measure",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            text = "Open the app or game you want to measure. The overlay keeps the numbers " +
-                "visible while you play.",
+            text = "Frame rate is paused while Qstats is in front. The reading returns " +
+                "as soon as another app takes the screen.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp)

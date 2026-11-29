@@ -1,5 +1,8 @@
 package com.framescope.monitor.core
 
+/** A frame sample older than this is no longer a live reading. */
+const val FPS_SAMPLE_STALE_MS = 2_000L
+
 /** Live frame-rate state, refreshed a few times per second. */
 data class FpsState(
     val fps: Float = 0f,
@@ -55,6 +58,58 @@ enum class FpsSourceKind {
     /** The app's own graphics pipeline. */
     GFXINFO
 }
+
+/**
+ * A state that reports no reading.
+ *
+ * Nothing that can be mistaken for a live number survives: no FPS, no frame time,
+ * no cap and no low-percent values. The chart history is kept so the graph does not
+ * collapse between polls, but every field that describes a measurement is cleared
+ * in the same tick as the reason it is unavailable.
+ */
+internal fun clearedFpsState(
+    previous: FpsState,
+    source: String,
+    kind: FpsSourceKind,
+    reason: String,
+    availability: MetricAvailability,
+    nowElapsedNanos: Long
+): FpsState = FpsState(
+    fps = 0f,
+    frameTimeMs = 0f,
+    history = previous.history,
+    totalFrames = previous.totalFrames,
+    jankFrames = previous.jankFrames,
+    source = source,
+    surface = null,
+    valid = false,
+    reason = reason,
+    availability = availability,
+    measuredAtElapsedNanos = nowElapsedNanos,
+    sampleAgeMs = 0L,
+    measurementWindowMs = 0L,
+    sourceKind = kind,
+    low1PercentFps = null,
+    low5PercentFps = null,
+    appPackage = null,
+    detectedCapFps = null,
+    capCause = null
+)
+
+/**
+ * Whether a reading must be shown as idle everywhere.
+ *
+ * No signal, warming up, no provider, or a sample past the freshness window are
+ * all the same answer for the user: there is no live number to show. A fallback
+ * reading with a real source and a fresh sample is not idle.
+ */
+internal fun isFpsReadingIdle(state: FpsState): Boolean =
+    !state.valid ||
+        state.fps <= 0f ||
+        state.frameTimeMs <= 0f ||
+        state.sourceKind == FpsSourceKind.NONE ||
+        state.availability != MetricAvailability.AVAILABLE ||
+        state.sampleAgeMs > FPS_SAMPLE_STALE_MS
 
 /** One real CPU cluster, named from the core numbers the device reports. */
 data class CpuGroupMetric(

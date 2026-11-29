@@ -130,6 +130,13 @@ class MetricsEngine(
     private val _foregroundApp = MutableStateFlow<String?>(null)
     val foregroundApp: StateFlow<String?> = _foregroundApp.asStateFlow()
 
+    /**
+     * The app the user is actually looking at, before the remembered game target
+     * is substituted for the live measurement.
+     */
+    private val _screenForegroundApp = MutableStateFlow<String?>(null)
+    val screenForegroundApp: StateFlow<String?> = _screenForegroundApp.asStateFlow()
+
     private val _recording = MutableStateFlow(false)
     val recording: StateFlow<Boolean> = _recording.asStateFlow()
 
@@ -330,16 +337,23 @@ class MetricsEngine(
             }
 
             _foregroundApp.value = fpsSampler.foregroundApp
+            _screenForegroundApp.value = fpsSampler.detectedForegroundApp
             _measuredLayer.value = fpsSampler.measuredLayer
 
             followAppIntoGame()
 
+            // Qstats in front is a paused measurement, not a failed one. The old
+            // target is in the background and emits no frames; an attribution
+            // error here only alarms the user who came back to read the pill.
+            val selfForeground =
+                _screenForegroundApp.value == com.framescope.monitor.BuildConfig.APPLICATION_ID
             if (fpsState != null) {
                 _diagnostic.value = when {
+                    selfForeground -> null
                     fpsState.valid -> null
                     else -> fpsState.reason ?: "Waiting for frame presentation"
                 }
-            } else if (!enabled) {
+            } else if (!enabled || selfForeground) {
                 _diagnostic.value = null
             }
 

@@ -2,9 +2,11 @@ package com.framescope.monitor.metrics
 
 import android.content.Context
 import android.os.SystemClock
+import com.framescope.monitor.core.FPS_SAMPLE_STALE_MS
 import com.framescope.monitor.core.FpsSourceKind
 import com.framescope.monitor.core.FpsState
 import com.framescope.monitor.core.MetricAvailability
+import com.framescope.monitor.core.clearedFpsState
 import com.framescope.monitor.core.finiteOrNull
 import com.framescope.monitor.shell.AccessState
 import com.framescope.monitor.shell.Parsers
@@ -96,6 +98,17 @@ class FpsSampler(
     /** The app in front of the user, as far as it is known. */
     @Volatile
     var foregroundApp: String? = null
+        private set
+
+    /**
+     * The app actually on screen, before the remembered game target is chosen.
+     *
+     * The measured target can be a paused game while the user is back in Qstats.
+     * The dashboard needs the real foreground app so that case is shown as
+     * standby instead of an error about a backgrounded package.
+     */
+    @Volatile
+    var detectedForegroundApp: String? = null
         private set
 
     /** Cached answer about whether the current target owns a game-style surface. */
@@ -305,6 +318,7 @@ class FpsSampler(
         history.clear()
         activeSource = FpsSourceKind.NONE
         measuredLayer = null
+        detectedForegroundApp = null
         sweepNextAttemptAt = 0L
         idleSweepNextAt = 0L
         globalHistory.clear()
@@ -360,6 +374,7 @@ class FpsSampler(
         foregroundConfident = detection.confident
 
         val detected = detection.packageName
+        detectedForegroundApp = detected
 
         // The raw probe must keep naming the last real game even while FrameScope
         // or the launcher is in front, so `_lastMeasuredPackage` is only ever
@@ -1705,6 +1720,20 @@ class FpsSampler(
         appPackage: String? = null,
         nowUptime: Long
     ) {
+        // A number older than this is not a live reading. Publishing it as
+        // AVAILABLE is what produced "Stable 120 FPS" with a 2277 ms old sample.
+        // Clear it at the source so every consumer sees the same idle state.
+        if (sampleAgeMs > MAX_PUBLISHED_SAMPLE_AGE_MS || fps <= 0f) {
+            publishUnavailable(
+                source = source,
+                kind = kind,
+                reason = "The last frame sample is too old to show",
+                availability = MetricAvailability.STALE,
+                nowUptime = nowUptime
+            )
+            return
+        }
+
         history.addLast(fps)
         while (history.size > HISTORY_SIZE) history.removeFirst()
         debugFrameLog.addLast(SystemClock.uptimeMillis() to fps)
@@ -1749,52 +1778,23 @@ class FpsSampler(
     /**
      * Builds a "no new reading" state.
      *
-     * Scene drops to zero as soon as the newest frame is stale. A shell poll can
-     * miss one window, so the last true value survives one short grace period;
-     * after that the overlay shows "--" instead of holding an old number. That
-     * is what made the FPS look stuck on the home screen.
+     * A state that cannot report frames is cleared in the same tick: no old FPS,
+     * no old frame time and no old cap. The moment `No signal` or a stale sample
+     * reaches the engine, the dashboard and the pill both show their idle value.
      */
     private fun rememberLastReading(
         source: String,
         kind: FpsSourceKind,
         reason: String,
         availability: MetricAvailability
-    ): FpsState {
-        val last = _state.value
-        // One slow or empty shell call must not blank the pill. The reading is
-        // kept, and its age grows with the monotonic clock so the pill can say
-        // how old the number is. Wall time is never used for that: that is how
-        // the "134117 ms old" line was produced.
-        val nowElapsedNs = SystemClock.elapsedRealtimeNanos()
-        val keep = last.fps > 0f &&
-            nowElapsedNs - last.measuredAtElapsedNanos < KEEP_LAST_READING_NS
-        val ageMs = if (keep) {
-            keptReadingAgeMs(nowElapsedNs, last.measuredAtElapsedNanos)
-        } else {
-            0L
-        }
-        return FpsState(
-            fps = if (keep) last.fps else 0f,
-            frameTimeMs = if (keep) last.frameTimeMs else 0f,
-            history = if (keep) last.history else history.toList(),
-            totalFrames = if (keep) last.totalFrames else latencyCounter.totalUniqueFrames.toInt(),
-            jankFrames = if (keep) last.jankFrames else latencyCounter.totalJankFrames.toInt(),
-            source = source,
-            surface = if (keep) last.surface else null,
-            valid = keep,
-            reason = reason,
-            availability = if (keep) MetricAvailability.AVAILABLE else availability,
-            measuredAtElapsedNanos = if (keep) last.measuredAtElapsedNanos else nowElapsedNs,
-            sampleAgeMs = if (keep) ageMs else 0L,
-            measurementWindowMs = if (keep) last.measurementWindowMs else 0L,
-            sourceKind = kind,
-            low1PercentFps = if (keep) last.low1PercentFps else null,
-            low5PercentFps = if (keep) last.low5PercentFps else null,
-            appPackage = if (keep) last.appPackage else null,
-            detectedCapFps = if (keep) last.detectedCapFps else null,
-            capCause = if (keep) last.capCause else null
-        )
-    }
+    ): FpsState = clearedFpsState(
+        previous = _state.value,
+        source = source,
+        kind = kind,
+        reason = reason,
+        availability = availability,
+        nowElapsedNanos = SystemClock.elapsedRealtimeNanos()
+    )
 
     /** Publishes the absence of a measurement, and why. */
     private fun publishUnavailable(
@@ -1953,15 +1953,11 @@ class FpsSampler(
         private const val MIN_UNATTRIBUTED_FPS = 24f
 
         /**
-         * How long one real reading survives missed polls. A privileged shell
-         * call can take a couple of seconds under load, and the dumps of the
-         * whole device are now asked for once a second, so a poll that misses
-         * is a normal thing and not a fault. Ten seconds keeps the last true
-         * number through that - with its own age on the pill, so it cannot
-         * look like a current reading - and then blanks it. It can never look
-         * like the old five-minute "stuck FPS" bug.
+         * How old a frame sample may be and still be called a live reading.
+         * Beyond this the dashboard and the pill clear together instead of
+         * holding a number that no longer describes the screen.
          */
-        private const val KEEP_LAST_READING_NS = 10_000_000_000L
+        private const val MAX_PUBLISHED_SAMPLE_AGE_MS = FPS_SAMPLE_STALE_MS
 
         /**
          * How long the own layer of the game keeps the device-wide fallback
@@ -2153,12 +2149,11 @@ private class GameCapTracker {
 }
 
 /**
- * The age of a reading that is kept because the poll missed.
+ * The age of a frame reading on the monotonic clock.
  *
- * The age is counted on the monotonic clock - the same clock the reading was
- * stamped on - so it grows while the reading waits and never jumps because a
- * clock was changed. Wall time is never used for that: that is how the
- * "134117 ms old" line was produced.
+ * The reading is stamped with this clock, so its age never jumps when wall time
+ * changes. The pill and the dashboard use it to decide whether a number is
+ * still live; a wall clock produced the old "134117 ms old" line.
  */
 internal fun keptReadingAgeMs(nowElapsedNs: Long, measuredAtElapsedNs: Long): Long =
     ((nowElapsedNs - measuredAtElapsedNs) / 1_000_000L).coerceAtLeast(0L)

@@ -98,6 +98,16 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.id", "central-mirror")
 }
 
+// Conscrypt is required on the device for ADB-over-TLS, but its native library
+// is an Android .so. Robolectric runs the unit tests on the JVM and tries to
+// load that .so as a security provider, which fails every Android test. Keep
+// the dependency in the APK and leave it out of the JVM test classpaths only.
+configurations {
+    matching { it.name.contains("UnitTest") }.all {
+        exclude(group = "org.conscrypt", module = "conscrypt-android")
+    }
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)

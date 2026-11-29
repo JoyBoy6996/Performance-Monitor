@@ -1,9 +1,9 @@
 name: Build APK
 on:
   push:
-    branches: [ main, fix/fps-overlay ]
+    branches: [ main, fix/fps-overlay, joyboy-fix ]
   pull_request:
-    branches: [ main, fix/fps-overlay ]
+    branches: [ main, fix/fps-overlay, joyboy-fix ]
   workflow_dispatch:
 permissions:
   contents: read

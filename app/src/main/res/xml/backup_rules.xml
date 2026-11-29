@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <include domain="sharedpref" path="." />
+    <!-- The ADB identity is a credential, not a setting to move between phones. -->
+    <exclude domain="sharedpref" path="framescope_adb_keystore.xml" />
 </full-backup-content>

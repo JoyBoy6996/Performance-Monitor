@@ -28,7 +28,14 @@ internal class DaemonServer(
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        server = ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
+        // Bind first. If the port is taken, leave the instance retryable.
+        val bound = try {
+            ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"))
+        } catch (e: Exception) {
+            running.set(false)
+            throw e
+        }
+        server = bound
         thread(name = "qstats-daemon-accept", isDaemon = true) {
             while (running.get()) {
                 val socket = runCatching { server?.accept() }.getOrNull() ?: break
@@ -45,6 +52,7 @@ internal class DaemonServer(
 
     private inner class Client(private val socket: Socket) {
         private val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream()))
+        private val feedStarted = AtomicBoolean(false)
         @Volatile
         private var authenticated = false
 
@@ -57,11 +65,10 @@ internal class DaemonServer(
             }
         }
 
-        fun serve() {
+        /** No frame is written before the token has been accepted and OK sent. */
+        private fun startFeed() {
+            if (!feedStarted.compareAndSet(false, true)) return
             thread(name = "qstats-daemon-feed", isDaemon = true) {
-                while (!authenticated && running.get() && !socket.isClosed) {
-                    Thread.sleep(20L)
-                }
                 while (authenticated && running.get() && !socket.isClosed) {
                     send(DaemonProtocol.encode(telemetry.collect()))
                     try {
@@ -71,6 +78,9 @@ internal class DaemonServer(
                     }
                 }
             }
+        }
+
+        fun serve() {
             val reader = socket.getInputStream().bufferedReader()
             while (running.get()) {
                 val line = runCatching { reader.readLine() }.getOrNull() ?: break
@@ -81,6 +91,7 @@ internal class DaemonServer(
                         if (authenticated || MessageDigest.isEqual(expected, offered)) {
                             authenticated = true
                             send(DaemonProtocol.OK)
+                            startFeed()
                         } else {
                             send(DaemonProtocol.ERROR)
                             break

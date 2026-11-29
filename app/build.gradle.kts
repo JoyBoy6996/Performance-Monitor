@@ -12,8 +12,8 @@ android {
         applicationId = "com.qstats.fpsmonitor"
         minSdk = 26
         targetSdk = 36
-        versionCode = 55
-        versionName = "1.2.36"
+        versionCode = 56
+        versionName = "1.2.37"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,16 +34,18 @@ android {
         }
     }
 
-    // One key for every build, so a new APK always updates the installed one
-    // in place instead of asking to uninstall.
-    val stableKeystore = rootProject.file("keystore/framescope.jks")
+    // No key or password lives in this project. Debug uses Android's own
+    // debug key. A release is signed only when the four secrets are supplied
+    // by the release environment.
+    val releaseKeystore = System.getenv("FRAME_SCOPE_KEYSTORE_FILE")
+        ?.takeIf { it.isNotBlank() }
     signingConfigs {
-        if (stableKeystore.exists()) {
-            create("stable") {
-                storeFile = stableKeystore
-                storePassword = "framescope"
-                keyAlias = "framescope"
-                keyPassword = "framescope"
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystore)
+                storePassword = System.getenv("FRAME_SCOPE_KEYSTORE_PASSWORD").orEmpty()
+                keyAlias = System.getenv("FRAME_SCOPE_KEY_ALIAS").orEmpty()
+                keyPassword = System.getenv("FRAME_SCOPE_KEY_PASSWORD").orEmpty()
             }
         }
     }
@@ -55,19 +57,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (stableKeystore.exists()) {
-                signingConfigs.getByName("stable")
-            } else {
-                signingConfigs.getByName("debug")
+            if (releaseKeystore != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
         debug {
             isMinifyEnabled = false
-            signingConfig = if (stableKeystore.exists()) {
-                signingConfigs.getByName("stable")
-            } else {
-                signingConfigs.getByName("debug")
-            }
         }
     }
 

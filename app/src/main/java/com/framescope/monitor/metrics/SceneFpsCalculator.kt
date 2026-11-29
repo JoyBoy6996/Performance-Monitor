@@ -64,8 +64,15 @@ class SceneFpsCalculator(
         var addedAny = false
         for (ts in newPresentTimestampsNs) {
             if (ts <= 0L || ts == Long.MAX_VALUE) continue
+            // A ring-buffer overlap can still be in the active window after it
+            // has left the bounded seen set. The window has its own check.
+            if (ts in activeFrameTimesNs) continue
             if (seenTimestampsNs.add(ts)) {
-                activeFrameTimesNs.addLast(ts)
+                // The dump may arrive in reverse order or carry a late frame.
+                // Keep the deque chronological so the span cannot go negative.
+                val at = activeFrameTimesNs.indexOfFirst { it > ts }
+                if (at < 0) activeFrameTimesNs.addLast(ts)
+                else activeFrameTimesNs.add(at, ts)
                 addedAny = true
             }
         }

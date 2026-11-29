@@ -66,4 +66,30 @@ class SceneFpsCalculatorTest {
         assertEquals(144, fullPanel.fps)
         assertEquals(121, idleMode.fps)
     }
+
+    @Test
+    fun reversedPresentTimestampsStillGiveTheSameFrameRate() {
+        val calc = SceneFpsCalculator(windowMs = 500L, staleTimeoutMs = 350L)
+        val frames = presents(31, 8_333_333L)
+
+        val result = calc.calculate(frames.reversed(), 144f, 1_000L)
+
+        assertTrue(result.isSceneActive)
+        assertEquals(120, result.fps)
+        assertEquals(8.3f, result.avgFrameTimeMs, 0.2f)
+        assertEquals(0, result.jankFrames)
+    }
+
+    @Test
+    fun aLateTimestampIsInsertedBeforeTheNewerFrames() {
+        val calc = SceneFpsCalculator(windowMs = 500L, staleTimeoutMs = 350L)
+        val period = 8_333_333L
+        calc.calculate(listOf(period * 3, period * 4, period * 5), 144f, 1_000L)
+
+        val result = calc.calculate(listOf(period, period * 2), 144f, 1_100L)
+
+        assertEquals(120, result.fps)
+        assertEquals(8.3f, result.avgFrameTimeMs, 0.2f)
+        assertEquals(0, result.jankFrames)
+    }
 }

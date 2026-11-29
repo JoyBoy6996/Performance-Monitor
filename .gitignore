@@ -7,3 +7,8 @@ local.properties
 
 .kotlin/
 *.kotlin_module
+
+# Signing material never belongs in the repository or a source archive.
+keystore/
+*.jks
+*.keystore

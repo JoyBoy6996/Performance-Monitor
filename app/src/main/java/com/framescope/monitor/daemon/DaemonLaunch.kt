@@ -29,7 +29,7 @@ internal object DaemonLaunch {
             append("APK=$(pm path $packageName | head -n 1 | cut -d: -f2); ")
             append("nohup setsid sh -c ")
             append('"')
-            append("CLASSPATH=\\$APK /system/bin/app_process /system/bin ")
+            append("CLASSPATH=\$APK /system/bin/app_process /system/bin ")
             append("com.qstats.fpsmonitor.daemon.QstatsDaemonMain ")
             append("--port $port --token $token")
             append('"')

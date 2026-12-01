@@ -10,14 +10,7 @@ data class FrameStats(
 /** A gap longer than a quarter second is a stalled poll, not one slow frame. */
 const val MAX_FRAME_INTERVAL_NS = 250_000_000L
 
-/**
- * The intervals that can describe presented frames.
- *
- * Sentinel timestamps and the long gaps left by a stalled shell poll used to
- * reach the percentiles. They are not slow frames: they are missing frames, and
- * letting them into the low percentage is what made 1% LOW read 20 on a run
- * whose slowest real second was 90.
- */
+/** Positive presentation intervals, retaining real stalls and excluding sentinels. */
 fun sanitizeFrameIntervals(deltas: List<Long>): List<Long> =
     deltas.filter { it > 0L && it < Long.MAX_VALUE }
 

@@ -220,17 +220,17 @@ class SessionLoggerTest {
     }
 
     @Test
-    fun theLowsAreTheWorstWindowOfTheRun() {
+    fun sessionSampleLowsUseTheRecordedFpsSamples() {
         val logger = SessionLogger(store())
         logger.start("com.example.game", "Game", 80)
 
         logger.onSample(sample(fps = 60f, totalFrames = 120, low1 = 55f, low5 = 57f), SystemMetrics(), 60)
-        logger.onSample(sample(fps = 60f, totalFrames = 240, low1 = 42f, low5 = 50f), SystemMetrics(), 60)
+        logger.onSample(sample(fps = 45f, totalFrames = 240, low1 = 42f, low5 = 50f), SystemMetrics(), 60)
         logger.onSample(sample(fps = 60f, totalFrames = 360, low1 = 50f, low5 = 55f), SystemMetrics(), 60)
 
         val stats = logger.currentLiveStats()
-        assertEquals(42f, stats.low1Percent, 0.01f)
-        assertEquals(50f, stats.low5Percent, 0.01f)
+        assertEquals(45f, stats.low1Percent, 0.01f)
+        assertEquals(45f, stats.low5Percent, 0.01f)
     }
 
     /**

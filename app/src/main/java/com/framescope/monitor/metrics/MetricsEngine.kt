@@ -323,6 +323,7 @@ class MetricsEngine(
         val age = (System.currentTimeMillis() - frame.timestampMs).coerceAtLeast(0L)
         return FpsState(
             fps = fps,
+            held = frame.sampleAgeMs > 0L,
             frameTimeMs = frameTime,
             source = "UID 2000 shell daemon",
             surface = "UID 2000 shell daemon",
@@ -438,7 +439,7 @@ class MetricsEngine(
 
             updateProtectedFlag()
 
-            if (fpsState != null && fpsState.valid) {
+            if (fpsState != null && fpsState.valid && !fpsState.held) {
                 if (sessionLogger.isRecording) {
                     sessionLogger.onSample(fpsState, _system.value, settings.fpsThreshold.value)
                     _live.value = sessionLogger.currentLiveStats()
@@ -920,7 +921,11 @@ class MetricsEngine(
     }
 
     /** Stop pressed by the user. Nothing starts a recording except the button. */
-    fun stopRecordingManually(): SessionRecord? = stopRecording()
+    fun stopRecordingManually(): SessionRecord? {
+        val record = stopRecording()
+        context?.stopService(android.content.Intent(context, com.framescope.monitor.recorder.ScreenRecorderService::class.java))
+        return record
+    }
 
     /**
      * The run follows the app the user actually switched into.

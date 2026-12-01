@@ -1181,13 +1181,13 @@ private fun SessionPanel(
         }
             Row(Modifier.padding(top = Space.md)) {
                 StatCell(
-                    label = "1% low",
+                    label = "1% sample low",
                     value = String.format("%.1f", low1),
                     accent = MaterialTheme.status.warn,
                     modifier = Modifier.weight(1f).padding(end = Space.sm)
                 )
                 StatCell(
-                    label = "5% low",
+                    label = "5% sample low",
                     value = String.format("%.1f", low5),
                     accent = MaterialTheme.status.warn,
                     modifier = Modifier.weight(1f).padding(horizontal = Space.sm)

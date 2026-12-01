@@ -307,7 +307,7 @@ class SessionLogger(private val store: SessionStore) {
 
     @Synchronized
     fun onSample(fpsState: FpsState, metrics: SystemMetrics, targetFps: Int) {
-        if (!isRecording || !fpsState.valid) return
+        if (!isRecording || !fpsState.valid || fpsState.held) return
 
         val now = System.currentTimeMillis()
         val nowSec = now / 1000
@@ -836,7 +836,10 @@ class SessionLogger(private val store: SessionStore) {
             frameTimeSeries = frameTimeSeries,
             batterySeries = secondBuckets.map { it.batteryLevel },
             longestFrameMs = maxFrameTimeSeen,
-            dropSeconds = evaluationFps.count { it < targetFps },
+            dropSeconds = (activeSamples.zipWithNext().sumOf { (previous, current) ->
+                val elapsed = current.timestamp - previous.timestamp
+                if (previous.fps < targetFps && elapsed in 1..GAP_THRESHOLD_MS) elapsed else 0L
+            } / 1000L).toInt(),
             segments = segments.toList(),
             gapSeconds = (gapMs / 1000L).toInt(),
             peakThermalStatus = peakThermalStatus,

@@ -136,6 +136,7 @@ private fun JSONArray?.toSegments(): List<SessionSegment> {
  */
 class SessionStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val dbHelper = SessionDatabaseHelper(context)
     private val dir = File(context.filesDir, "sessions").apply { mkdirs() }
 
@@ -147,7 +148,14 @@ class SessionStore(context: Context) {
         val previous = pendingWrite
         val result = ioScope.async {
             previous?.join()
-            block()
+            try {
+                block()
+            } catch (error: Exception) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(appContext, "Session storage failed: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
+                }
+                throw error
+            }
         }
         pendingWrite = result
         return result
@@ -185,9 +193,11 @@ class SessionStore(context: Context) {
 
     @Synchronized
     fun add(record: SessionRecord) {
-        _sessions.value = (listOf(record) + _sessions.value.filterNot { it.id == record.id }).take(MAX_RECORDS)
         enqueueWrite {
             dbHelper.insertRecord(record)
+            synchronized(this@SessionStore) {
+                _sessions.value = (listOf(record) + _sessions.value.filterNot { it.id == record.id }).take(MAX_RECORDS)
+            }
             runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
             runCatching { pruneRecords() }
         }
@@ -737,12 +747,12 @@ class SessionStore(context: Context) {
                 put("note", record.note)
                 put("display_hz", record.displayHz.finiteOrNull())
             }
-            writableDatabase.insertWithOnConflict(
+            check(writableDatabase.insertWithOnConflict(
                 TABLE_RECORDS,
                 null,
                 cv,
                 SQLiteDatabase.CONFLICT_REPLACE
-            )
+            ) != -1L) { "Session could not be saved" }
         }
 
         fun updateNote(id: String, note: String) {

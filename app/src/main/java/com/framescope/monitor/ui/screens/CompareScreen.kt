@@ -121,8 +121,8 @@ fun compareRuns(a: SessionRecord, b: SessionRecord): List<ComparisonRow> {
     }
 
     add("Average frame rate", "fps", a.avgFps, b.avgFps, true)
-    add("1% low", "fps", a.low1Percent, b.low1Percent, true)
-    add("5% low", "fps", a.low5Percent, b.low5Percent, true)
+    add("1% sample low", "fps", a.low1Percent, b.low1Percent, true)
+    add("5% sample low", "fps", a.low5Percent, b.low5Percent, true)
     add("Lowest second", "fps", a.minFps, b.minFps, true)
     add("Highest second", "fps", a.maxFps, b.maxFps, true)
     add("Average frame time", "ms", a.avgFrameTimeMs, b.avgFrameTimeMs, false)

@@ -484,7 +484,7 @@ private fun SessionCard(
                 modifier = Modifier.weight(1f).padding(horizontal = Space.xs)
             )
             StatCell(
-                label = "1% low",
+                label = "1% sample low",
                 value = fmt(session.low1Percent, 0),
                 unit = "fps",
                 accent = MaterialTheme.status.warn,

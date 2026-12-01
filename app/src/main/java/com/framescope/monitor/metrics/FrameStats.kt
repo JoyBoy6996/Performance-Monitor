@@ -19,7 +19,7 @@ const val MAX_FRAME_INTERVAL_NS = 250_000_000L
  * whose slowest real second was 90.
  */
 fun sanitizeFrameIntervals(deltas: List<Long>): List<Long> =
-    deltas.filter { it > 0L && it < Long.MAX_VALUE && it <= MAX_FRAME_INTERVAL_NS }
+    deltas.filter { it > 0L && it < Long.MAX_VALUE }
 
 /**
  * Turns the intervals between presented frames into a frame rate.

@@ -11,6 +11,7 @@ const val FPS_SAMPLE_STALE_MS = 4_500L
 
 /** Live frame-rate state, refreshed a few times per second. */
 data class FpsState(
+    val held: Boolean = false,
     val fps: Float = 0f,
     val frameTimeMs: Float = 0f,
     val history: List<Float> = emptyList(),

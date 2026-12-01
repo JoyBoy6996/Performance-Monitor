@@ -44,6 +44,6 @@ internal class ReadingHold(
             return null
         }
         failedPolls++
-        return held.copy(sampleAgeMs = age)
+        return held.copy(sampleAgeMs = age, held = true)
     }
 }

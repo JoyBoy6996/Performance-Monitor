@@ -573,7 +573,7 @@ fun SceneSessionCards(
             }
             Spacer(Modifier.height(Space.sm))
             Row(Modifier.fillMaxWidth()) {
-                KpiCell("1% LOW", sfmt(session.low1Percent, 1), "FPS", Scene.warn, featured = true)
+                KpiCell("1% SAMPLE LOW", sfmt(session.low1Percent, 1), "FPS", Scene.warn, featured = true)
                 KpiCell("AVG", sfmt(avgSocTemp(session), 1), "SOC (°C)", Scene.muted)
                 KpiCell("MAX", sfmt(maxBatteryTemp(session), 1), "Battery (°C)", Scene.muted)
                 KpiCell("AVG", sfmt(session.avgPowerW, 2), "Power (W)", Scene.muted)

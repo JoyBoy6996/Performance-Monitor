@@ -263,7 +263,7 @@ internal class DaemonFpsCollector {
             }
             if (fresh.size >= MIN_PRESENTS) {
                 val stats = computeFrameStats(fresh.zipWithNext { a, b -> b - a })
-                if (stats != null && stats.fps in 20f..500f) {
+                if (stats != null && stats.fps in 1f..500f) {
                     lastPresentNs = fresh.last()
                     idleTicks = 0
                     return stats.fps to (1000f / stats.fps)

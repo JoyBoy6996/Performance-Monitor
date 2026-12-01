@@ -491,7 +491,7 @@ private class SceneReportRenderer(
                 Triple("MIN", fmt(session.minFps, 1), "FPS"),
                 Triple("AVG", fmt(session.avgFps, 1), "FPS"),
                 Triple("JITTER", fmt(jitter, 1) + "%", "Variance"),
-                Triple("1% LOW", fmt(session.low1Percent, 1), "FPS"),
+                Triple("1% SAMPLE LOW", fmt(session.low1Percent, 1), "FPS"),
                 Triple("AVG", fmt(avgSoc(session), 1), "SOC(°C)"),
                 Triple("MAX", fmt(maxBattery(session), 1), "Battery(°C)"),
                 Triple("AVG", fmt(session.avgPowerW, 2), "Power(W)")

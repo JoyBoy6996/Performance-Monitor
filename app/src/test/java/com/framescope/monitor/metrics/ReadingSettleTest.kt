@@ -33,9 +33,9 @@ class ReadingSettleTest {
     }
 
     @Test
-    fun aGameIsStillHeldToItsOwnCap() {
-        assertEquals(120f, sampler().settleReading(129f, 144f, isGame = true), 0.01f)
-        assertEquals(90f, sampler().settleReading(93f, 144f, isGame = true), 0.01f)
+    fun aGamePreservesItsMeasuredRate() {
+        assertEquals(129f, sampler().settleReading(129f, 144f, isGame = true), 0.01f)
+        assertEquals(93f, sampler().settleReading(93f, 144f, isGame = true), 0.01f)
     }
 
     @Test

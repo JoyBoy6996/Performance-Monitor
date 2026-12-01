@@ -8,7 +8,7 @@ import com.framescope.monitor.core.FpsState
  *
  * A missed shell poll is not a stopped game. While the same app stays in front,
  * the last reading is carried through a few failed polls. The hold ends when
- * both the poll limit and the freshness window are passed, or immediately when
+ * the freshness window is passed, or immediately when
  * the app changes. Every consumer sees the carried age, so a number can never
  * stay on screen past the window.
  */
@@ -39,11 +39,11 @@ internal class ReadingHold(
     fun onFailedPoll(pkg: String?, nowMs: Long, nowNanos: Long): FpsState? {
         val held = reading ?: return null
         val age = held.sampleAgeMs + (nowMs - publishedAtMs).coerceAtLeast(0L)
-        if (packageName != pkg || (failedPolls >= maxFailedPolls && age > maxAgeMs)) {
+        if (packageName != pkg || age > maxAgeMs) {
             clear()
             return null
         }
         failedPolls++
-        return held.copy(sampleAgeMs = age, measuredAtElapsedNanos = nowNanos)
+        return held.copy(sampleAgeMs = age)
     }
 }

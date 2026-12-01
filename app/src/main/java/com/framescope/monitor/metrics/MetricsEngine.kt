@@ -329,7 +329,7 @@ class MetricsEngine(
             valid = true,
             availability = MetricAvailability.AVAILABLE,
             measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos(),
-            sampleAgeMs = maxOf(age, frame.sampleAgeMs),
+            sampleAgeMs = age + frame.sampleAgeMs,
             measurementWindowMs = 400L,
             sourceKind = FpsSourceKind.SURFACE_FLAINGER_LATENCY,
             appPackage = frame.foregroundPackage
@@ -351,7 +351,7 @@ class MetricsEngine(
             // than the shared freshness window is not a live reading, so the
             // fixed Basic sampler takes over instead of showing a stale number.
             val daemonLive = daemonClient?.takeIf { it.connected.value }?.frame?.value
-                ?.takeIf { System.currentTimeMillis() - it.timestampMs <= FPS_SAMPLE_STALE_MS }
+                ?.takeIf { (System.currentTimeMillis() - it.timestampMs).coerceAtLeast(0L) + it.sampleAgeMs <= FPS_SAMPLE_STALE_MS }
             daemonFrame = daemonLive
             // The daemon can still report Qstats' own window. That is standby,
             // not a game: the pill must clear the same way Basic mode does.

@@ -49,7 +49,7 @@ class FpsPollingEngine(
         val missed: Long,
         /** How long the window was, in nanoseconds. */
         val windowNs: Long,
-        /** The frame rate of the window, already smoothed and clamped. */
+        /** The frame rate of the window, measured over windowNs. */
         val fps: Double,
         /** The rate the app asked the display for, in fps. */
         val renderRate: Int?,
@@ -75,9 +75,6 @@ class FpsPollingEngine(
 
     /** The last two seconds of dumps, for the one second window. */
     private val snapshots = ArrayDeque<Snapshot>()
-
-    /** The last few rates of this counter, so one late dump cannot spike the number. */
-    private val recentRates = ArrayDeque<Double>()
 
     /**
      * The counter that was measured last.
@@ -106,7 +103,6 @@ class FpsPollingEngine(
     /** Starts again, because the app in front changed. */
     fun reset() {
         snapshots.clear()
-        recentRates.clear()
         lastTargetKey = null
         lastReason = null
     }
@@ -184,8 +180,7 @@ class FpsPollingEngine(
             // the next tick is cheaper than never asking again at all.
             enabled = false
             snapshots.clear()
-            recentRates.clear()
-            return null
+                return null
         }
         countersAvailable = true
 
@@ -237,7 +232,6 @@ class FpsPollingEngine(
             // Forget the old snapshots so the next dump starts a fresh baseline.
             snapshots.clear()
             snapshots.addLast(Snapshot(at, latest))
-            recentRates.clear()
             lastReason = "${target.layer} started a new counter"
             return null
         }
@@ -247,17 +241,8 @@ class FpsPollingEngine(
 
         val frames = target.frames - old.frames
         val rate = if (frames <= 0L) 0.0 else frames * 1_000_000_000.0 / windowNs
-        if (frames > 0L) {
-            recentRates.addLast(rate)
-            while (recentRates.size > RATE_SMOOTHING) recentRates.removeFirst()
-        } else {
-            recentRates.clear()
-        }
-
-        // The middle of the last few one-second windows. A single dump that
-        // arrives late can move one window by a frame or two; it cannot move
-        // the middle of three.
-        var fps = if (frames <= 0L) 0.0 else recentRates.sorted()[recentRates.size / 2]
+        // Publish the current measured window without temporal smoothing.
+        var fps = rate
 
         // A screen cannot present more frames than it refreshes. Use the
         // display's own refresh rate (not the 30 Hz bucketed rate SurfaceFlinger
@@ -335,7 +320,6 @@ class FpsPollingEngine(
         private const val HISTORY_NS = 2_000_000_000L
 
         /** How many one second windows the middle is taken from. */
-        private const val RATE_SMOOTHING = 3
 
         private const val BASE_BACKOFF_NS = 2_000_000_000L
     }

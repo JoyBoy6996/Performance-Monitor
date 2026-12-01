@@ -56,6 +56,13 @@ class ReadingHoldTest {
     }
 
     @Test
+    fun `first failed poll expires an already old sample`() {
+        val hold = ReadingHold()
+        hold.publish(reading(), "com.example.game", 1_000L)
+        assertNull(hold.onFailedPoll("com.example.game", 1_000L + FPS_SAMPLE_STALE_MS, 0L))
+    }
+
+    @Test
     fun `changing the app clears the hold at once`() {
         val hold = ReadingHold()
         hold.publish(reading(), "com.example.game", 1_000L)

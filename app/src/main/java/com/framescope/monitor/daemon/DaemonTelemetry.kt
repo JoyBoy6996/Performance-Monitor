@@ -248,7 +248,7 @@ internal class DaemonFpsCollector {
             candidateIndex = 0
             idleTicks = 0
             lastPresentNs = Long.MIN_VALUE
-            if (candidates.isEmpty()) return globalFrames()
+            if (candidates.isEmpty()) return null
         }
 
         if (candidateIndex < candidates.size) {
@@ -282,7 +282,7 @@ internal class DaemonFpsCollector {
         // through the display, and the device-wide counter is the live rate.
         if (candidateIndex >= candidates.size) {
             candidates = emptyList()
-            return globalFrames()
+            return null
         }
         return null
     }

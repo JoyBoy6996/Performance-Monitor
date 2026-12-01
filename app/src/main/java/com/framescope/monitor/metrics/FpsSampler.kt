@@ -517,32 +517,7 @@ class FpsSampler(
 
         pendingWarmUpReason = null
 
-        // The device-wide counter counts every surface the compositor presents.
-        // On the home screen and other apps it IS the live screen FPS, so it is
-        // tried first: it cannot be blocked by a slow per-layer probe.
-        // A game is measured by the frames of its own layer: that is the only
-        // number that belongs to the game, and BGMI at its 120 fps cap must
-        // read 120 and not the rate of the panel.
-        //
-        // For a game, warm the device-wide baseline with one quick read before
-        // the slow layer probes. Their dumps can take longer than the two-second
-        // baseline window, which used to clear it on every poll and leave the
-        // fallback with no window to measure at all.
-        //
-        // The warm-up is only needed when the own layer of the game is not
-        // answering. When it does answer, the device-wide read is a whole
-        // device dump that buys nothing: it is the fallback, and the fallback
-        // is only needed when the first source fails.
-        val ownLayerAnswers = nowMs - ownLayerWorkedAtMs < OWN_LAYER_TRUST_MS
-        val earlyGlobalReading = if (gameTarget && !ownLayerAnswers) {
-            readGlobalFrames(pkg, nowUptime, appPackage = pkg)
-        } else null
-
-        // A game is measured from the frames of its own layer. That is the
-        // only number that belongs to the game: BGMI at its 120 fps cap
-        // presents 120 frames a second in its own surface, and the phone and
-        // the processor decide whether it can hold that rate. The device-wide
-        // counter is the fallback for a game whose own counter is frozen.
+        // Measure only sources attributed to the foreground app.
         suspend fun readOwnLayer(): FpsState? =
             sampleFromSceneLatency(pkg, nowUptime)
                 ?: sampleFromCounters(pkg, targetFps, nowUptime)
@@ -579,50 +554,6 @@ class FpsSampler(
         if (fromOwnLayer != null) {
             ownLayerWorkedAtMs = nowMs
             return fromOwnLayer
-        }
-
-        // The frames the DISPLAY presented are the last resort for a screen
-        // that is not a game. They belong to the screen, not to the app, so
-        // they are only published when the app itself has no layer that can
-        // be read.
-        val fromGlobalEarly = if (!gameTarget) {
-            sampleFromGlobalCounter(pkg, nowUptime, appPackage = pkg, displayCounter = true)
-        } else null
-        if (fromGlobalEarly != null) return fromGlobalEarly
-
-        // A short window is only a delay; the next poll must arrive quickly so
-        // the window can finish. Do not start second-long layer probes here,
-        // they used to push the next poll past the window forever.
-        if (!gameTarget && globalWindowPending && !globalCounterUnavailable) {
-            return publishUnavailable(
-                source = "SurfaceFlinger presented frames",
-                kind = FpsSourceKind.TIMESTATS,
-                reason = "Waiting for the next frame window of $pkg",
-                availability = MetricAvailability.WARMING_UP,
-                nowUptime = nowUptime
-            )
-        }
-
-        // A game's own layer can stop answering entirely (many ROMs keep no
-        // present counter for the game's buffer). Without this fallback the pill
-        // blanks to "--" mid-match and restarts, which is the gap the user sees.
-        // The counter is labelled honestly as SurfaceFlinger presented frames.
-        if (gameTarget) {
-            // Read again while the baseline is warm: this number is current.
-            val fromGlobalLate = sampleFromGlobalCounter(pkg, nowUptime, appPackage = pkg)
-            if (fromGlobalLate != null) return fromGlobalLate
-            // If the second read failed, the early window is still real. Show it
-            // with its true age instead of blanking the pill.
-            if (earlyGlobalReading != null) return publishGlobalFrames(earlyGlobalReading)
-            if (globalWindowPending && !globalCounterUnavailable) {
-                return publishUnavailable(
-                    source = "SurfaceFlinger presented frames",
-                    kind = FpsSourceKind.TIMESTATS,
-                    reason = "Waiting for the next frame window of $pkg",
-                    availability = MetricAvailability.WARMING_UP,
-                    nowUptime = nowUptime
-                )
-            }
         }
 
         // A layer was found and it is still warming up - that is a better answer
@@ -1182,12 +1113,9 @@ class FpsSampler(
     /**
      * The reading as it is published.
      *
-     * A game is settled onto the cap it runs at, because the compositor adds a
-     * few frames on top of the game's own rate. An ordinary app is not: the
-     * frames it presented are the number, so 138 stays 138.
+     * Preserve the measured rate for games and ordinary apps alike.
      */
     internal fun settleReading(fps: Float, displayHz: Float?, isGame: Boolean = measuringGame): Float {
-        if (isGame) return settleToGameCap(fps, displayHz)
         // No screen presents more frames than it refreshes. A reading above the
         // panel is held at the panel, and a reading below it is left alone.
         val ceiling = displayHz?.takeIf { it > 0f }

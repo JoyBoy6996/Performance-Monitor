@@ -121,4 +121,22 @@ class PdfRenderTest {
 
         assertTrue("the note did not add a card", with.height > without.height)
     }
+
+    @Test
+    fun aChipBelowTheLimitHasNoWarning() {
+        val cool = buildImage(context(), session())
+        val almost = buildImage(context(), session(temp = listOf(38f, 39f, 40f, 41f, 89.9f, 41f, 40f, 39f)))
+
+        // The warning of the hot chip and the card it takes are the same
+        // limit everywhere: below it there is no warning and no empty room.
+        assertEquals("the warning of a cool chip is on the page", cool.height, almost.height)
+    }
+
+    @Test
+    fun aHotChipAddsItsWarning() {
+        val cool = buildImage(context(), session())
+        val hot = buildImage(context(), session(temp = listOf(38f, 39f, 40f, 91f, 92f, 91f, 90.5f, 90.2f)))
+
+        assertTrue("the warning of the hot chip is not on the page", hot.height - cool.height > 80)
+    }
 }

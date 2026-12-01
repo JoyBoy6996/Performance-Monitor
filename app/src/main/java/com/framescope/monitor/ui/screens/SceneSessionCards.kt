@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.framescope.monitor.core.MAX_BATTERY_TEMP_C
+import com.framescope.monitor.core.TEMP_WARN_C
+import com.framescope.monitor.core.chipHeatWarning
 import com.framescope.monitor.core.SessionRecord
 import com.framescope.monitor.core.ShellLogs
 import com.framescope.monitor.core.finiteOrNull
@@ -154,13 +156,15 @@ private fun List<Float>.avgOrNull(): Float? =
     if (isEmpty()) null else average().toFloat().finiteOrNull()
 
 /**
- * Chip/SoC sensor, 0..110 °C. Battery skin temperature is never used here.
+ * The temperature of the chip that the chart of the frame rate draws, 0..110 °C.
+ *
+ * The battery skin temperature is never used here.
  *
  * The list has one value for every second of the run, so the line of the
  * temperature sits above the line of the frame rate at the same second. A
  * second without a reading is a gap and not a drop to zero.
  */
-private fun socTemps(session: SessionRecord): List<Float> =
+private fun chartTemps(session: SessionRecord): List<Float> =
     session.chartTemperatures().map { it.takeIf { value -> value.isFinite() && value > 0f && value <= 110f } ?: Float.NaN }
 
 /**
@@ -179,8 +183,11 @@ private fun batteryTemps(session: SessionRecord): List<Float> =
  *
  * The chip alone: the chart of the frame rate may fall back to the battery of
  * an old run, and the mean of the processor may not.
+ *
+ * The name is "chip" and not "SoC" because the app has no sensor of the SoC
+ * package: the reading of the processor is the reading of the chip.
  */
-private fun avgSocTemp(session: SessionRecord): Float? =
+private fun avgChipTemp(session: SessionRecord): Float? =
     chipTempSeries(session).mapNotNull { it.finiteOrNull() }.avgOrNull()
         ?: session.maxTempC?.plausibleTempC(110f)
 
@@ -195,7 +202,7 @@ private fun maxBatteryTemp(session: SessionRecord): Float? =
  * A warning about a hot chip that was triggered by the temperature of the
  * battery is a false warning.
  */
-private fun peakSoc(session: SessionRecord): Float? =
+private fun peakChipTemp(session: SessionRecord): Float? =
     listOfNotNull(
         session.maxTempC,
         chipTempSeries(session).mapNotNull { it.finiteOrNull() }.maxOrNull()
@@ -454,8 +461,10 @@ fun SceneSessionCards(
 ) {
     // The temperature of the chip: the battery is never part of it.
     val temps = chipTempSeries(session)
-    val peak = peakSoc(session)
-    val secondsAbove90 = temps.count { it >= 90f }
+    val peak = peakChipTemp(session)
+    // One limit for the warning, for the badge and for the counter, so the
+    // badge can never say "0s" under a warning that is on the screen.
+    val secondsAboveWarn = temps.count { it >= TEMP_WARN_C }
     // The chip temperature, on the scale of its chart.
     val chipTemps = temps.map { it.coerceIn(0f, 110f) }
 
@@ -464,7 +473,7 @@ fun SceneSessionCards(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Card 1 - a warning only, never a cool "0 seconds" status strip.
-        val hot = peak != null && peak >= 85f
+        val hot = chipHeatWarning(peak, secondsAboveWarn)
         if (hot) {
             Box(
                 Modifier.fillMaxWidth()
@@ -478,7 +487,7 @@ fun SceneSessionCards(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "SOC temp high · MAX: ${sfmt(peak, 1)}°C",
+                        "CHIP temp high · MAX: ${sfmt(peak, 1)}°C",
                         style = tnumBody.copy(color = Scene.warn, fontWeight = FontWeight.Medium),
                         modifier = Modifier.weight(1f)
                     )
@@ -495,7 +504,7 @@ fun SceneSessionCards(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            "≥90°C · ${secondsAbove90}s",
+                            "≥${TEMP_WARN_C.toInt()}°C · ${maxOf(secondsAboveWarn, 1)}s",
                             style = tnumSmall.copy(color = Scene.warn)
                         )
                     }
@@ -567,7 +576,7 @@ fun SceneSessionCards(
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
                 KpiCell("1% LOW", sfmt(session.low1Percent, 1), "FPS", Scene.warn, featured = true)
-                KpiCell("AVG", sfmt(avgSocTemp(session), 1), "SOC (°C)", Scene.muted)
+                KpiCell("AVG", sfmt(avgChipTemp(session), 1), "CHIP (°C)", Scene.muted)
                 KpiCell("MAX", sfmt(maxBatteryTemp(session), 1), "Battery (°C)", Scene.muted)
                 KpiCell("AVG", sfmt(session.avgPowerW, 2), "Power (W)", Scene.muted)
             }
@@ -619,12 +628,12 @@ fun SceneSessionCards(
             val fpsLine = ChartLineUi(
                 sClamped(session.fpsSeries, 0f, fpsCeiling), Scene.fps, 0f, fpsCeiling
             )
-            val tempLine = ChartLineUi(socTemps(session), Scene.temp, 0f, 110f)
+            val tempLine = ChartLineUi(chartTemps(session), Scene.temp, 0f, 110f)
             val drawn = listOf(
                 "FPS" to Scene.fps to fpsLine,
                 "TEMP (°C)" to Scene.temp to tempLine
             ).filter { it.second.values.count { value -> value.finiteOrNull() != null } >= 2 }
-            val tempValues = socTemps(session).mapNotNull { it.finiteOrNull() }
+            val tempValues = chartTemps(session).mapNotNull { it.finiteOrNull() }
             SceneLineChart(
                 lines = drawn.map { it.second },
                 leftLabels = (5 downTo 0).map { sfmt(fpsCeiling * it / 5f, 0) },

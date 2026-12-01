@@ -826,3 +826,47 @@ taken is a detail of the report, where it belongs.
   goes with it there too.
 - A recording that is running is left alone. It keeps its own state and it
   is not closed behind the user's back.
+
+## 1.2.41 - the SoC temperature that was never a SoC
+
+### The gap
+
+- The app has no sensor of the SoC package. Every "chip" temperature it
+  shows is the hottest sensor of the processor
+  (`/sys/class/thermal/thermal_zone*`), and that one number was written into
+  the CPU series **and** into the SoC series of the same second.
+- So the report showed two identical readings under two names, and the
+  banner at the top said "Soc temperature too high MAX:90.4°C" - a claim
+  about a sensor the phone does not have.
+- The banner appeared at 85 °C while its own badge counted the seconds at
+  90 °C, so a report could print a hot warning next to "≥90°C 0S".
+- The zone names were matched as pieces of text, so the zone "socd" - the
+  state of the cooling, 8 to 10 - counted as a temperature of the chip.
+
+### What it is now
+
+- The reading of the processor is written into the CPU series only. The SoC
+  series keeps its "none" sentinel, and the app never claims a sensor it does
+  not have. A run of the old app, whose two series hold the same numbers, is
+  read as a run without a SoC sensor as well.
+- Every list of temperatures starts with the sensor of the processor, so the
+  chart, the card and the report can never disagree about the same second.
+- The warning of the hot chip has one limit for everything - the warning, the
+  badge, the counter of the seconds and the room that the report reserves for
+  it. It is 90 °C, the number the app already used for the badge. Below it
+  there is no warning and no empty space on the page; when it is there, the
+  badge always carries at least one second.
+- The hotspot is called CHIP, not SOC: "CHIP (°C)" on the screen, "CHIP(°C)"
+  in the report, "CHIP temp high" in the app and "Chip temperature high" on
+  the paper.
+- A thermal zone is read as whole words now: only the sensors of the
+  processor count, and "socd", "bcl", "ibat", "vbat", "battery", "charger",
+  "usb", "skin", "pa", "camera", "gpu", "ddr", "aoss" and "video" never
+  become a temperature of the chip. A reading above 110 °C is not believed.
+
+### What was not touched
+
+- The frame rate, the frame time, the load and the clock of the processor,
+  the load of the graphics unit, the power, the battery, the storage, the
+  timing of the samples, the shape of the database and the identity of the
+  app are all exactly as they were.

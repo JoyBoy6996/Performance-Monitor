@@ -432,8 +432,12 @@ class SessionLogger(private val store: SessionStore) {
         if (powerWatts != null) bucketPower.add(powerWatts)
         metrics.cpuFreqMHz?.let { if (it > 0) bucketCpuFreq.add(it) }
         metrics.gpuFreqMHz?.let { if (it > 0) bucketGpuFreq.add(it) }
+        // The reading of the chip is the reading of the processor. It is
+        // never written into the SoC series as well: the app has no sensor of
+        // the SoC package, and a number under the name of the SoC would be a
+        // claim about a sensor that is not there. The SoC series keeps its
+        // "none" sentinel, which the app shows as "not available".
         chipTemp?.let { bucketCpuTemp.add(it) }
-        chipTemp?.let { bucketSocTemp.add(it) }
         metrics.batteryTempC?.plausibleTempC(MAX_BATTERY_TEMP_C)
             ?.let { bucketBatteryTemp.add(it) }
         metrics.gpuPercent?.finiteOrNull()?.let { bucketGpuPercent.add(it) }

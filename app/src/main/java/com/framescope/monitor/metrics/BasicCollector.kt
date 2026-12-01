@@ -49,6 +49,56 @@ fun coreLoadFromClock(khz: Long?, minKhz: Long?, maxKhz: Long?): Float? {
 }
 
 /**
+ * The names of the sensors of the processor.
+ *
+ * A zone of the system that carries one of these names in it is a sensor of
+ * the processor. The name is read as a whole word, so a zone of the graphics
+ * unit and a zone of the battery can never be mistaken for one of them.
+ */
+private val CHIP_ZONE_TYPES = listOf(
+    "cpu", "apss", "tsens", "gold", "prime", "cluster"
+)
+
+/**
+ * The names of the zones that never hold a temperature of the processor.
+ *
+ * A zone called "socd" holds the state of the cooling of the chip and a zone
+ * called "bcl" holds a level of the current of the battery. Both of them are
+ * numbers that are small and would look like a very cold processor.
+ */
+private val NON_TEMPERATURE_ZONE_TYPES = setOf(
+    "socd", "bcl", "ibat", "vbat", "battery", "charger", "usb", "skin",
+    "pa", "camera", "gpu", "ddr", "aoss", "video"
+)
+
+/** The hottest temperature of a processor that is still believable, in °C. */
+private const val MAX_CHIP_ZONE_C = 110f
+
+/**
+ * The temperature of a named zone of the chip, in °C, or nothing when the zone
+ * is not a sensor of the processor.
+ *
+ * The name of the zone is read as whole words and not as a piece of text: a
+ * zone called "socd" holds the state of the cooling and not a temperature,
+ * and a zone called "bcl" holds a level of the current and not a temperature.
+ */
+internal fun chipZoneCelsius(type: String, raw: Long): Float? {
+    if (!isChipZoneType(type)) return null
+    val celsius = if (raw > 1_000L) raw / 1_000f else raw.toFloat()
+    if (celsius <= 0f || celsius > MAX_CHIP_ZONE_C) return null
+    return celsius
+}
+
+/** True when the name of a zone names a sensor of the processor. */
+internal fun isChipZoneType(type: String): Boolean {
+    val words = type.lowercase(Locale.US)
+        .split('-', '_', ' ', '.')
+        .filter { it.isNotEmpty() }
+    if (words.any { it in NON_TEMPERATURE_ZONE_TYPES }) return false
+    return words.any { word -> CHIP_ZONE_TYPES.any { marker -> word.contains(marker) } }
+}
+
+/**
  * The hardware readings of a phone without a privileged shell.
  *
  * The app's own process cannot read `/proc/stat` on Android 16, and a build
@@ -314,11 +364,9 @@ class BasicCollector(private val context: Context) {
         val zones = dir.listFiles { file -> file.name.startsWith("thermal_zone") }
             ?: return emptyList()
         return zones.mapNotNull { zone ->
-            val type = readText("${zone.path}/type")?.lowercase(Locale.US) ?: return@mapNotNull null
-            if (!CHIP_ZONE_TYPES.any { type.contains(it) }) return@mapNotNull null
+            val type = readText("${zone.path}/type") ?: return@mapNotNull null
             val raw = readLong("${zone.path}/temp") ?: return@mapNotNull null
-            val celsius = if (raw > 1_000L) raw / 1_000f else raw.toFloat()
-            if (celsius <= 0f || celsius > 120f) null else celsius
+            chipZoneCelsius(type, raw)
         }
     }
 
@@ -389,11 +437,6 @@ class BasicCollector(private val context: Context) {
 
         /** The most cores a phone has today. */
         private const val MAX_CORES = 15
-
-        /** The types of a sensor that belong to the chip. */
-        private val CHIP_ZONE_TYPES = listOf(
-            "cpu", "soc", "apss", "tsens", "gold", "prime"
-        )
 
         /**
          * The name of a cluster of cores.

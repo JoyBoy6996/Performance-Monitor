@@ -45,12 +45,20 @@ class SessionTemperaturesTest {
     )
 
     @Test
-    fun `the sensor of the chip comes first`() {
+    fun `the sensor of the processor comes first`() {
         val run = session(cpuTemp = listOf(40f, 41f, 42f), socTemp = listOf(41f, 42f, 43f))
 
-        // The sensor of the SoC is the reading of the chip; the one of the
-        // processor is the second answer.
-        assertEquals(listOf(41f, 42f, 43f), run.chartTemperatures())
+        // The reading of the processor is the reading of the chip. The series
+        // of the SoC holds the same reading in the runs of the old app and is
+        // not a second sensor, so it never comes first.
+        assertEquals(listOf(40f, 41f, 42f), run.chartTemperatures())
+    }
+
+    @Test
+    fun `the card of the chip never uses the series of the SoC`() {
+        val run = session(cpuTemp = listOf(40f, 41f, 42f), socTemp = listOf(41f, 42f, 43f))
+
+        assertEquals(listOf(40f, 41f, 42f), run.chipTemperatureSeries())
     }
 
     @Test

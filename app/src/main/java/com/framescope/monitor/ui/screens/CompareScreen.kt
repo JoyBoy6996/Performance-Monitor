@@ -591,8 +591,11 @@ private fun comparisonCharts(
     pair(
         "Temperature",
         "°C",
-        a.socTempSeries.ifEmpty { a.tempSeries },
-        b.socTempSeries.ifEmpty { b.tempSeries }
+        // The reading of the processor is the reading of the chip. The series
+        // of the SoC holds the same reading in the runs of the old app and is
+        // empty in the new ones.
+        a.cpuTempSeries.ifEmpty { a.socTempSeries }.ifEmpty { a.tempSeries },
+        b.cpuTempSeries.ifEmpty { b.socTempSeries }.ifEmpty { b.tempSeries }
     )
     pair("Battery", "%", a.batterySeries, b.batterySeries, min = 0f, max = 100f)
     return charts

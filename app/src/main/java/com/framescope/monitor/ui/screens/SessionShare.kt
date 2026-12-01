@@ -23,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.framescope.monitor.core.MAX_BATTERY_TEMP_C
+import com.framescope.monitor.core.TEMP_WARN_C
+import com.framescope.monitor.core.chipHeatWarning
 import com.framescope.monitor.core.SessionRecord
 import com.framescope.monitor.core.ShellLogs
 import com.framescope.monitor.core.finiteOrNull
@@ -95,7 +97,13 @@ private fun tick(ms: Long): String {
 private fun timeLabels(session: SessionRecord): List<String> =
     (0..5).map { tick(session.durationMs * it / 5L) }
 
-/** Named CPU/SoC sensor, with honest legacy fallbacks. Battery skin never wins. */
+/**
+ * The temperature of the chip, second by second, with honest legacy
+ * fallbacks. Battery skin never wins.
+ *
+ * The name is "chip" and not "SoC" because the app has no sensor of the SoC
+ * package: the reading of the processor is the reading of the chip.
+ */
 private fun temperatureSeries(session: SessionRecord): List<Float> =
     session.chipTemperatures().hotspot()
 
@@ -112,7 +120,7 @@ private fun batteryTemperatureSeries(session: SessionRecord): List<Float> =
     session.batteryTempSeries.battery()
 
 /** Mean chip temperature; an old run may only have the recorded session peak. */
-private fun avgSoc(session: SessionRecord): Float? =
+private fun avgChipTemp(session: SessionRecord): Float? =
     temperatureSeries(session).avgOrNull()
         ?: session.maxTempC?.plausibleTempC(TEMP_MAX_C)
 
@@ -187,10 +195,25 @@ private data class ChartLine(
     val temperature: Boolean = false
 )
 
-private fun peakSoc(session: SessionRecord): Float? =
+/** The highest temperature of the chip of the run. */
+private fun peakChipTemp(session: SessionRecord): Float? =
     listOfNotNull(session.maxTempC, temperatureSeries(session).maxOrNull())
         .mapNotNull { it.plausibleTempC(TEMP_MAX_C) }
         .maxOrNull()
+
+/** The seconds of the run in which the chip was at or above the limit. */
+private fun secondsAboveWarn(session: SessionRecord): Int =
+    temperatureSeries(session).count { it >= TEMP_WARN_C }
+
+/**
+ * True when the warning of a hot chip belongs on the paper.
+ *
+ * The warning, the badge and the room that the warning takes read the same
+ * limit, so the warning on the paper always carries a count of at least one
+ * second, and a run that never reached the limit never reserves that room.
+ */
+private fun hasHotChip(session: SessionRecord): Boolean =
+    chipHeatWarning(peakChipTemp(session), secondsAboveWarn(session))
 
 /** Height of the last card is measured from the rows it actually contains. */
 private fun detailHeight(session: SessionRecord): Float {
@@ -206,9 +229,10 @@ private fun detailHeight(session: SessionRecord): Float {
 
 /** One measured height per card, in the exact order the report draws them. */
 private fun cardHeights(session: SessionRecord): List<Float> = buildList {
-    // Card 1 exists only for a genuinely hot chip. Below 85 °C it is not drawn,
-    // so it must not reserve height either or every later card would shift.
-    if ((peakSoc(session) ?: 0f) >= 85f) add(104f) // 1 thermal warning
+    // Card 1 exists only for a genuinely hot chip. Below the limit it is not
+    // drawn, so it must not reserve height either or every later card would
+    // shift.
+    if (hasHotChip(session)) add(104f) // 1 thermal warning
     add(190f)                 // 2 device info
     // The note card only exists when there is a note. "Note not set" is a
     // reminder for the app, not a line of the report.
@@ -382,16 +406,16 @@ private class SceneReportRenderer(
 
     /** Card 1 is a warning only; a cool chip must not produce a false status strip. */
     fun thermalStatus(peak: Float?, secondsAbove90: Int) {
-        if ((peak ?: 0f) < 85f) return
+        if (!chipHeatWarning(peak, secondsAbove90)) return
         card(warnPaint) { x0, y0, x1, y1 ->
             val baseline = (y0 + y1) / 2f + 8f
             body.color = ReportTheme.warn
             text(
-                fit("Soc temperature too high MAX:${fmt(peak, 1)}°C", (x1 - x0) * 0.65f, body),
+                fit("Chip temperature high MAX:${fmt(peak, 1)}°C", (x1 - x0) * 0.65f, body),
                 x0, baseline, body
             )
             body.textAlign = Paint.Align.RIGHT
-            text("≥90°C ${secondsAbove90}S", x1, baseline, body)
+            text("≥${TEMP_WARN_C.toInt()}°C ${maxOf(secondsAbove90, 1)}S", x1, baseline, body)
             body.textAlign = Paint.Align.LEFT
             body.color = ReportTheme.text
         }
@@ -490,7 +514,7 @@ private class SceneReportRenderer(
                 Triple("AVG", fmt(session.avgFps, 1), "FPS"),
                 Triple("JITTER", fmt(jitter, 1) + "%", "Variance"),
                 Triple("1% LOW", fmt(session.low1Percent, 1), "FPS"),
-                Triple("AVG", fmt(avgSoc(session), 1), "SOC(°C)"),
+                Triple("AVG", fmt(avgChipTemp(session), 1), "CHIP(°C)"),
                 Triple("MAX", fmt(maxBattery(session), 1), "Battery(°C)"),
                 Triple("AVG", fmt(session.avgPowerW, 2), "Power(W)")
             )
@@ -905,7 +929,7 @@ private class SceneReportRenderer(
 internal fun renderReport(context: Context, session: SessionRecord, canvas: Canvas) {
     val report = SceneReportRenderer(context, canvas, session)
     report.start()
-    report.thermalStatus(peakSoc(session), temperatureSeries(session).count { it >= 90f })
+    report.thermalStatus(peakChipTemp(session), secondsAboveWarn(session))
     report.deviceRow(session)
     if (session.note.isNotBlank()) report.note(session)
     report.sessionHeader(session)

@@ -634,7 +634,7 @@ class SessionLogger(private val store: SessionStore) {
         val smoothness = if (accumulatedFrames > 0) {
             ((1f - (accumulatedJank.toFloat() / accumulatedFrames)) * 100f).coerceIn(0f, 100f)
         } else {
-            100f
+            null
         }
         val avgFt = samples.map { it.frameTimeMs }.average().toFloat()
         val maxTemp = samples.mapNotNull { it.thermalMaxC.plausibleTempC(MAX_CHIP_TEMP_C) }.maxOrNull()
@@ -725,7 +725,7 @@ class SessionLogger(private val store: SessionStore) {
         val totalFrames = accumulatedFrames
         val smoothness = if (totalFrames > 0) {
             ((1f - (accumulatedJank.toFloat() / totalFrames)) * 100f).coerceIn(0f, 100f)
-        } else 100f
+        } else null
         // Scene calls this "≥45 FPS Smoothness". It is not the target hold and
         // it is not the jank-free share, so all three stay separate.
         val sceneSmoothnessPercent = if (evaluationFps.isNotEmpty()) {

@@ -80,7 +80,7 @@ import com.framescope.monitor.ui.components.StatusPill
 import com.framescope.monitor.ui.components.TerminalBlock
 import com.framescope.monitor.ui.components.fpsStateColor
 import com.framescope.monitor.ui.components.rememberPulseAlpha
-import com.framescope.monitor.ui.theme.AstryxNeutral
+import com.framescope.monitor.ui.theme.FrameScopePalette
 import com.framescope.monitor.ui.theme.MonoBlock
 import com.framescope.monitor.ui.theme.MonoInline
 import com.framescope.monitor.ui.theme.metric
@@ -575,7 +575,7 @@ private fun HeroPanel(
                 if (readingAvailable && layer != null && fps.source.startsWith("SurfaceFlinger")) {
                     Text(
                         text = layer,
-                        style = MonoInline.copy(fontSize = AstryxNeutral.sizeCaption),
+                        style = MonoInline.copy(fontSize = FrameScopePalette.sizeCaption),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -946,7 +946,7 @@ private fun DiagnosticsRow(container: AppContainer) {
                 Text(
                     text = "captured_from=${lastMeasured ?: "none"} at=" +
                         (container.engine.debugFrameLog().lastOrNull()?.first?.toString() ?: "0"),
-                    style = MonoInline.copy(fontSize = AstryxNeutral.sizeCaption),
+                    style = MonoInline.copy(fontSize = FrameScopePalette.sizeCaption),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(Space.xs))
@@ -990,7 +990,7 @@ private fun DeviceExtrasPanel(system: SystemMetrics, showGpu: Boolean = true) {
             StatCell(
                 label = "Battery",
                 value = system.batteryLevel?.toString() ?: "--",
-                unit = "%",
+                unit = if (smoothness != null) "%" else "",
                 accent = MaterialTheme.status.good,
                 meter = system.batteryLevel?.let { it / 100f },
                 availability = system.availabilityOf(SystemMetric.BATTERY_LEVEL),
@@ -1083,7 +1083,7 @@ private fun SessionPanel(
     minFps: Float,
     low1: Float,
     low5: Float,
-    smoothness: Float,
+    smoothness: Float?,
     totalFrames: Int,
     jankFrames: Int,
     durationMs: Long,
@@ -1173,8 +1173,8 @@ private fun SessionPanel(
             )
             StatCell(
                 label = "Smooth",
-                value = smoothness.roundToInt().toString(),
-                unit = "%",
+                value = smoothness?.roundToInt()?.toString() ?: "—",
+                unit = if (smoothness != null) "%" else "",
                 accent = MaterialTheme.status.good,
                 modifier = Modifier.weight(1f).padding(start = Space.sm)
             )

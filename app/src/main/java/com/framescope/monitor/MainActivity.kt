@@ -52,7 +52,6 @@ class MainActivity : ComponentActivity() {
                     putExtra(ScreenRecorderService.EXTRA_DATA, result.data)
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
-                container?.engine?.startRecording()
             }
         }
 

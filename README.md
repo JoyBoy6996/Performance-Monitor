@@ -66,7 +66,7 @@ Note: enabling developer/debugging features (including wireless debugging or rel
 
 ## Building
 
-Requirements: JDK 17, Android SDK with platform 35 and build-tools 35.0.0.
+Requirements: JDK 17, Android SDK with platform 36 and build-tools 36.0.0.
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk

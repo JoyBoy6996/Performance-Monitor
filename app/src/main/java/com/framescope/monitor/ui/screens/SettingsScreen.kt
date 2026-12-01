@@ -169,18 +169,20 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val text = runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-        }.getOrNull()
-        if (text.isNullOrBlank()) {
-            backupMessage = "That file could not be read."
-        } else {
-            val count = runCatching { Backup.import(text, container.store, settings) }
-                .getOrElse { 0 }
-            backupMessage = if (count > 0) {
-                "Restored $count ${if (count == 1) "session" else "sessions"} and your settings."
+        scope.launch {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (text.isNullOrBlank()) {
+                backupMessage = "That file could not be read."
             } else {
-                "Nothing to restore from that file."
+                val count = runCatching { Backup.import(text, container.store, settings) }
+                    .getOrElse { 0 }
+                backupMessage = if (count > 0) {
+                    "Restored $count ${if (count == 1) "session" else "sessions"} and your settings."
+                } else {
+                    "Nothing to restore from that file."
+                }
             }
         }
     }

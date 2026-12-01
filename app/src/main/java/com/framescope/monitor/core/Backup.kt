@@ -36,7 +36,7 @@ object Backup {
      * Restores a backup. Sessions that already exist are replaced, new ones are added.
      * Returns the number of sessions that were restored.
      */
-    fun import(text: String, store: SessionStore, settings: AppSettings): Int {
+    suspend fun import(text: String, store: SessionStore, settings: AppSettings): Int {
         val payload = JSONObject(text)
         val sessions = payload.optJSONArray("sessions")
         var restored = 0
@@ -46,7 +46,7 @@ object Backup {
                     store.recordFromJson(sessions.getJSONObject(index).toString())
                 }.getOrNull()
             }
-            store.importRecords(records)
+            store.importRecords(records).await()
             restored = records.size
         }
         payload.optJSONObject("settings")?.let { settings.importAll(it) }

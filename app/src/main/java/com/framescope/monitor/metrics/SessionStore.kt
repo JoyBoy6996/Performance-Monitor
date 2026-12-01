@@ -13,7 +13,7 @@ import com.framescope.monitor.core.finiteOrZero
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -117,7 +117,20 @@ class SessionStore(context: Context) {
 
     private val dbHelper = SessionDatabaseHelper(context)
     private val dir = File(context.filesDir, "sessions").apply { mkdirs() }
+
     private val ioScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+    private var pendingWrite: kotlinx.coroutines.Job? = null
+
+    @Synchronized
+    private fun enqueueWrite(block: () -> Unit): kotlinx.coroutines.Deferred<Unit> {
+        val previous = pendingWrite
+        val result = ioScope.async {
+            previous?.join()
+            block()
+        }
+        pendingWrite = result
+        return result
+    }
 
     private val _sessions = MutableStateFlow<List<SessionRecord>>(emptyList())
     val sessions: StateFlow<List<SessionRecord>> = _sessions.asStateFlow()
@@ -131,7 +144,7 @@ class SessionStore(context: Context) {
         // Read from SQLite database with safety
         val dbRecords = runCatching { dbHelper.getAllRecords() }.getOrDefault(emptyList())
         if (dbRecords.isNotEmpty()) {
-            _sessions.value = dbRecords
+            _sessions.value = dbRecords.take(MAX_RECORDS)
             return
         }
 
@@ -142,8 +155,8 @@ class SessionStore(context: Context) {
             .sortedByDescending { it.startedAt }
 
         if (jsonRecords.isNotEmpty()) {
-            _sessions.value = jsonRecords
-            ioScope.launch {
+            _sessions.value = jsonRecords.take(MAX_RECORDS)
+            enqueueWrite {
                 jsonRecords.forEach { runCatching { dbHelper.insertRecord(it) } }
             }
         }
@@ -152,8 +165,8 @@ class SessionStore(context: Context) {
     @Synchronized
     fun add(record: SessionRecord) {
         _sessions.value = (listOf(record) + _sessions.value.filterNot { it.id == record.id }).take(MAX_RECORDS)
-        ioScope.launch {
-            runCatching { dbHelper.insertRecord(record) }
+        enqueueWrite {
+            dbHelper.insertRecord(record)
             runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
             runCatching { pruneRecords() }
         }
@@ -162,7 +175,7 @@ class SessionStore(context: Context) {
     @Synchronized
     fun addSamples(samples: List<SessionSample>) {
         if (samples.isEmpty()) return
-        ioScope.launch {
+        enqueueWrite {
             runCatching { dbHelper.insertSamples(samples) }
         }
     }
@@ -170,7 +183,7 @@ class SessionStore(context: Context) {
     @Synchronized
     fun delete(id: String) {
         _sessions.value = _sessions.value.filterNot { it.id == id }
-        ioScope.launch {
+        enqueueWrite {
             runCatching { dbHelper.deleteRecord(id) }
             runCatching { File(dir, "$id.json").delete() }
         }
@@ -182,18 +195,18 @@ class SessionStore(context: Context) {
         val current = _sessions.value.firstOrNull { it.id == id } ?: return
         val updated = current.copy(note = note.take(2_000))
         _sessions.value = _sessions.value.map { if (it.id == id) updated else it }
-        ioScope.launch {
+        enqueueWrite {
             runCatching { dbHelper.updateNote(id, updated.note) }
             runCatching { File(dir, "$id.json").writeText(toJson(updated)) }
         }
     }
 
     @Synchronized
-    fun importRecords(records: List<SessionRecord>) {
-        _sessions.value = (records + _sessions.value).distinctBy { it.id }.take(MAX_RECORDS)
-        ioScope.launch {
+    fun importRecords(records: List<SessionRecord>): kotlinx.coroutines.Deferred<Unit> {
+        _sessions.value = (records + _sessions.value).distinctBy { it.id }.sortedByDescending { it.startedAt }.take(MAX_RECORDS)
+        return enqueueWrite {
             records.forEach { record ->
-                runCatching { dbHelper.insertRecord(record) }
+                dbHelper.insertRecord(record)
                 runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
             }
             runCatching { pruneRecords() }
@@ -203,14 +216,14 @@ class SessionStore(context: Context) {
     @Synchronized
     fun clear() {
         _sessions.value = emptyList()
-        ioScope.launch {
+        enqueueWrite {
             runCatching { dbHelper.clearAll() }
             runCatching { dir.listFiles { f -> f.extension == "json" }?.forEach { it.delete() } }
         }
     }
 
     private fun pruneRecords() {
-        val current = _sessions.value
+        val current = dbHelper.getAllRecords()
         if (current.size > MAX_RECORDS) {
             val toRemove = current.drop(MAX_RECORDS)
             toRemove.forEach {
@@ -231,7 +244,7 @@ class SessionStore(context: Context) {
         put("minFps", record.minFps.finiteOrZero().toDouble())
         put("low1Percent", record.low1Percent.finiteOrZero().toDouble())
         put("low5Percent", record.low5Percent.finiteOrZero().toDouble())
-        put("smoothness", record.smoothness.finiteOrZero().toDouble())
+        put("smoothness", record.smoothness?.toDouble() ?: JSONObject.NULL)
         put("totalFrames", record.totalFrames)
         put("jankFrames", record.jankFrames)
         put("avgFrameTimeMs", record.avgFrameTimeMs.finiteOrZero().toDouble())
@@ -322,7 +335,7 @@ class SessionStore(context: Context) {
             minFps = o.optDouble("minFps", 0.0).toFloat().finiteOrZero(),
             low1Percent = o.optDouble("low1Percent", 0.0).toFloat().finiteOrZero(),
             low5Percent = o.optDouble("low5Percent", 0.0).toFloat().finiteOrZero(),
-            smoothness = o.optDouble("smoothness", 0.0).toFloat().finiteOrZero(),
+            smoothness = if (o.optInt("totalFrames") > 0 && !o.isNull("smoothness")) o.optDouble("smoothness").toFloat().finiteOrNull() else null,
             totalFrames = o.optInt("totalFrames"),
             jankFrames = o.optInt("jankFrames"),
             avgFrameTimeMs = o.optDouble("avgFrameTimeMs", 0.0).toFloat().finiteOrZero(),
@@ -790,7 +803,7 @@ class SessionStore(context: Context) {
                             minFps = c.getFloat(c.getColumnIndexOrThrow("min_fps")).finiteOrZero(),
                             low1Percent = c.getFloat(c.getColumnIndexOrThrow("low1_percent")).finiteOrZero(),
                             low5Percent = c.getFloat(c.getColumnIndexOrThrow("low5_percent")).finiteOrZero(),
-                            smoothness = c.getFloat(c.getColumnIndexOrThrow("smoothness")).finiteOrZero(),
+                            smoothness = if (c.getInt(c.getColumnIndexOrThrow("total_frames")) > 0 && !c.isNull(c.getColumnIndexOrThrow("smoothness"))) c.getFloat(c.getColumnIndexOrThrow("smoothness")).finiteOrNull() else null,
                             totalFrames = c.getInt(c.getColumnIndexOrThrow("total_frames")),
                             jankFrames = c.getInt(c.getColumnIndexOrThrow("jank_frames")),
                             avgFrameTimeMs = c.getFloat(c.getColumnIndexOrThrow("avg_frame_time_ms")).finiteOrZero(),

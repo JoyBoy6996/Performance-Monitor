@@ -13,7 +13,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** A single persisted setting exposed as a [StateFlow]. */
 class Pref<T> internal constructor(
     private val sp: SharedPreferences,
-    private val key: String,
+    internal val key: String,
     private val default: T
 ) {
     private val _flow = MutableStateFlow(read(sp, key, default))
@@ -158,7 +158,17 @@ class AppSettings(context: Context) {
     fun importAll(json: JSONObject) {
         val editor = sp.edit()
         json.keys().forEach { key ->
+            val pref = allPrefs().firstOrNull { it.key == key } ?: return@forEach
             val entry = json.optJSONObject(key) ?: return@forEach
+            val expected = when (pref.value) {
+                is Boolean -> "b"
+                is Int -> "i"
+                is Float -> "f"
+                is Long -> "l"
+                is String -> "s"
+                else -> return@forEach
+            }
+            require(entry.optString("t") == expected) { "Invalid preference type for $key" }
             when (entry.optString("t")) {
                 "b" -> editor.putBoolean(key, entry.optBoolean("v"))
                 "i" -> editor.putInt(key, entry.optInt("v"))

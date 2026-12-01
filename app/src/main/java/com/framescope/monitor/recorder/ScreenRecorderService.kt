@@ -175,6 +175,7 @@ class ScreenRecorderService : Service() {
 
             recorder.start()
             recorderStarted = true
+            (application as com.framescope.monitor.FrameScopeApp).container.engine.startRecording()
         } catch (e: Exception) {
             android.util.Log.e(TAG, "Screen recording could not start", e)
             stopRecording()
@@ -186,6 +187,7 @@ class ScreenRecorderService : Service() {
     }
 
     private fun stopRecording() {
+        (application as com.framescope.monitor.FrameScopeApp).container.engine.stopRecording()
         if (recorderStarted) {
             runCatching { mediaRecorder?.stop() }
                 .onFailure { android.util.Log.e(TAG, "Could not finalise the recording", it) }

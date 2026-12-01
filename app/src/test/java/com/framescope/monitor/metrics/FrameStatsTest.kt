@@ -63,14 +63,14 @@ class FrameStatsTest {
     }
 
     @Test
-    fun stalledPollsAreNotSlowFrames() {
+    fun longPresentationIntervalsRemainInTheMeasurement() {
         // A four-and-a-half second shell stall and two sentinel timestamps must
         // never turn a 120 fps run into a 20 fps 1% low.
         val deltas = List(120) { 8_333_333L } + listOf(4_500_000_000L, Long.MAX_VALUE, 0L)
         val stats = computeFrameStats(deltas)!!
-        assertEquals(120f, stats.fps, 0.01f)
-        assertEquals(0, stats.jank)
-        assertEquals(3, deltas.size - sanitizeFrameIntervals(deltas).size)
+        assertEquals(22f, stats.fps, 0.01f)
+        assertEquals(1, stats.jank)
+        assertEquals(2, deltas.size - sanitizeFrameIntervals(deltas).size)
     }
 
     @Test

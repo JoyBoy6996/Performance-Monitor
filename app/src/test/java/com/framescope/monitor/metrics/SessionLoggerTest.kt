@@ -47,6 +47,16 @@ class SessionLoggerTest {
     )
 
     @Test
+    fun heldReadingsDoNotAddFramesToARecording() {
+        val logger = SessionLogger(store())
+        logger.start("com.example.game", "Game", 80)
+        logger.onSample(sample(60f, 100), SystemMetrics(), 60)
+        logger.onSample(sample(120f, 1000).copy(held = true), SystemMetrics(), 60)
+        logger.onSample(sample(60f, 160), SystemMetrics(), 60)
+        assertEquals(60, logger.currentLiveStats().totalFrames)
+    }
+
+    @Test
     fun switchingAppsDoesNotCountTheNewAppsExistingFrames() {
         val logger = SessionLogger(store())
         logger.start("com.example.game", "Game", 80)

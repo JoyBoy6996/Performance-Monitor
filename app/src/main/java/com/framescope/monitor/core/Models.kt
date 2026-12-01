@@ -11,7 +11,6 @@ const val FPS_SAMPLE_STALE_MS = 4_500L
 
 /** Live frame-rate state, refreshed a few times per second. */
 data class FpsState(
-    val held: Boolean = false,
     val fps: Float = 0f,
     val frameTimeMs: Float = 0f,
     val history: List<Float> = emptyList(),
@@ -52,7 +51,8 @@ data class FpsState(
      */
     val detectedCapFps: Int? = null,
     /** Why the cap changed: "heat" when thermal mitigation was active, else "measured". */
-    val capCause: String? = null
+    val capCause: String? = null,
+    val held: Boolean = false
 )
 
 /** The provider a frame rate reading came from. */

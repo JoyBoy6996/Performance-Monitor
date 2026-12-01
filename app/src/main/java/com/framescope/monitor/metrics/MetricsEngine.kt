@@ -317,13 +317,17 @@ class MetricsEngine(
     }
 
     /** Turns one authenticated daemon frame into the same state the UI already reads. */
+    private var lastDaemonFrameTimestamp: Long? = null
+
     private fun daemonFpsState(frame: DaemonFrame): FpsState? {
         val fps = frame.fps?.takeIf { it.isFinite() && it > 0f } ?: return null
         val frameTime = frame.frameTimeMs?.takeIf { it.isFinite() && it > 0f } ?: (1_000f / fps)
         val age = (System.currentTimeMillis() - frame.timestampMs).coerceAtLeast(0L)
+        val repeated = lastDaemonFrameTimestamp == frame.timestampMs
+        lastDaemonFrameTimestamp = frame.timestampMs
         return FpsState(
             fps = fps,
-            held = frame.sampleAgeMs > 0L,
+            held = repeated || frame.sampleAgeMs > 0L,
             frameTimeMs = frameTime,
             source = "UID 2000 shell daemon",
             surface = "UID 2000 shell daemon",

@@ -10,6 +10,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,9 +86,8 @@ sealed interface OpenPage {
 /**
  * The shell of the app: the content on top, the navigation bar along the bottom.
  *
- * The navigation sits at the bottom in every window size. A side rail only makes sense on a
- * screen that is wider than it is tall, and this app is opened on a phone that is being played on,
- * where the bottom edge is where the thumb already is.
+ * Compact windows use bottom navigation. Wider windows use a navigation rail
+ * and keep the report content within a readable width.
  */
 @Composable
 fun FrameScopeRoot(
@@ -110,82 +112,97 @@ fun FrameScopeRoot(
         Modifier.fillMaxHeight().widthIn(max = 720.dp)
     }
 
+    val useRail = widthSizeClass != WindowWidthSizeClass.Compact
     AppBackdrop(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Box(modifier = contentModifier) {
-                    val page = nav.openPage
-                    if (page != null) {
-                        when (page) {
-                            is OpenPage.Session -> SessionDetailScreen(
-                                session = page.session,
-                                threshold = container.settings.fpsThreshold.flow.collectAsStateValue(),
-                                onBack = { nav.closePage() },
-                                onUpdateNote = { note ->
-                                    container.store.updateNote(page.session.id, note)
-                                },
-                                bottomPadding = Space.xl
-                            )
-
-                            OpenPage.Compare -> CompareScreen(
-                                container = container,
-                                bottomPadding = Space.xl,
-                                onBack = { nav.closePage() }
-                            )
-
-                            OpenPage.Tools -> ToolsScreen(
-                                container = container,
-                                bottomPadding = Space.xl,
-                                onBack = { nav.closePage() }
-                            )
-                        }
-                    } else {
-                        val motion = LocalMotionEnabled.current
-                        AnimatedContent(
-                            targetState = nav.tab,
-                            transitionSpec = {
-                                // The animation follows the system: when the phone
-                                // is set to no animation, the screen changes at once.
-                                if (motion) {
-                                    fadeIn(animationSpec = tween(220)) togetherWith
-                                        fadeOut(animationSpec = tween(160))
-                                } else {
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                }
-                            },
-                            label = "tab"
-                        ) { current ->
-                            TabContent(
-                                tab = current,
-                                container = container,
-                                onRequestOverlayPermission = onRequestOverlayPermission,
-                                onRequestScreenRecord = onRequestScreenRecord,
-                                bottomPadding = Space.xl,
-                                onOpenSettings = { nav.selectTab(AppTab.SETTINGS) },
-                                onOpenSession = { nav.openSession(it) },
-                                onOpenCompare = { nav.openCompare() },
-                                onOpenTools = { nav.openTools() }
-                            )
-                        }
+        Row(Modifier.fillMaxSize()) {
+            if (useRail) {
+                NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    AppTab.entries.forEach { entry ->
+                        NavigationRailItem(
+                            selected = nav.tab == entry,
+                            onClick = { nav.selectTab(entry) },
+                            icon = { Icon(entry.icon, contentDescription = null) },
+                            label = { Text(entry.label) }
+                        )
                     }
                 }
             }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Box(modifier = contentModifier) {
+                        val page = nav.openPage
+                        if (page != null) {
+                            when (page) {
+                                is OpenPage.Session -> SessionDetailScreen(
+                                    session = page.session,
+                                    threshold = container.settings.fpsThreshold.flow.collectAsStateValue(),
+                                    onBack = { nav.closePage() },
+                                    onUpdateNote = { note ->
+                                        container.store.updateNote(page.session.id, note)
+                                    },
+                                    bottomPadding = Space.xl
+                                )
 
-            FrameScopeNavigationBar(
-                tab = nav.tab,
-                onSelect = { selected ->
-                    // The bar is always the stronger of the two. Choosing another
-                    // place closes what was open inside the old one, so a report
-                    // of a run can never stay on top of the screen the user
-                    // just asked for.
-                    nav.selectTab(selected)
+                                OpenPage.Compare -> CompareScreen(
+                                    container = container,
+                                    bottomPadding = Space.xl,
+                                    onBack = { nav.closePage() }
+                                )
+
+                                OpenPage.Tools -> ToolsScreen(
+                                    container = container,
+                                    bottomPadding = Space.xl,
+                                    onBack = { nav.closePage() }
+                                )
+                            }
+                        } else {
+                            val motion = LocalMotionEnabled.current
+                            AnimatedContent(
+                                targetState = nav.tab,
+                                transitionSpec = {
+                                    // The animation follows the system: when the phone
+                                    // is set to no animation, the screen changes at once.
+                                    if (motion) {
+                                        fadeIn(animationSpec = tween(220)) togetherWith
+                                            fadeOut(animationSpec = tween(160))
+                                    } else {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    }
+                                },
+                                label = "tab"
+                            ) { current ->
+                                TabContent(
+                                    tab = current,
+                                    container = container,
+                                    onRequestOverlayPermission = onRequestOverlayPermission,
+                                    onRequestScreenRecord = onRequestScreenRecord,
+                                    bottomPadding = Space.xl,
+                                    onOpenSettings = { nav.selectTab(AppTab.SETTINGS) },
+                                    onOpenSession = { nav.openSession(it) },
+                                    onOpenCompare = { nav.openCompare() },
+                                    onOpenTools = { nav.openTools() }
+                                )
+                            }
+                        }
+                    }
                 }
-            )
+
+                if (!useRail) FrameScopeNavigationBar(
+                    tab = nav.tab,
+                    onSelect = { selected ->
+                        // The bar is always the stronger of the two. Choosing another
+                        // place closes what was open inside the old one, so a report
+                        // of a run can never stay on top of the screen the user
+                        // just asked for.
+                        nav.selectTab(selected)
+                    }
+                )
+            }
         }
     }
 }
@@ -221,12 +238,11 @@ private fun FrameScopeNavigationBar(
                 onClick = { onSelect(entry) },
                 icon = { Icon(entry.icon, contentDescription = null) },
                 label = { Text(entry.label) },
-                // The indicator is a neutral step. A coloured one would put a second signal
-                // colour on screen next to the frame rate reading.
+                // The tonal indicator identifies the selected destination.
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.onSurface,
                     selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )

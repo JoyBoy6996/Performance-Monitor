@@ -29,7 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.framescope.monitor.ui.theme.AstryxNeutral
+import com.framescope.monitor.ui.theme.FrameScopePalette
 import com.framescope.monitor.ui.theme.MonoInline
 import com.framescope.monitor.ui.theme.Space
 import java.util.Locale
@@ -47,7 +47,7 @@ fun ChartTooltip(
     timeMs: Long,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(AstryxNeutral.radiusInner)
+    val shape = RoundedCornerShape(FrameScopePalette.radiusInner)
     Column(
         modifier = modifier
             .clip(shape)

@@ -64,10 +64,10 @@ fun FrameScopeScreen(
                 start = Space.gutter,
                 end = Space.gutter,
                 // The heading floats over the list, so the list starts below it.
-                top = headingHeight + Space.md,
+                top = headingHeight + Space.sm,
                 bottom = bottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
             content = content
         )
 

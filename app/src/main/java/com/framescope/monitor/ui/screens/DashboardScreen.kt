@@ -168,7 +168,7 @@ fun DashboardScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "Monitor",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -209,7 +209,7 @@ fun DashboardScreen(
                     top = Space.sm,
                     bottom = bottomPadding
                 ),
-                verticalArrangement = Arrangement.spacedBy(Space.lg)
+                verticalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
             if (crash != null) {
                 item { CrashPanel(crash.orEmpty(), context) }

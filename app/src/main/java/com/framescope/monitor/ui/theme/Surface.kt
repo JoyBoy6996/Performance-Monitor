@@ -14,10 +14,9 @@ import androidx.compose.ui.unit.dp
 /**
  * The surface tokens.
  *
- * Every panel is a flat fill with a hairline around it. A shadow would add a second edge to
- * every card, and on a screen this dense that reads as noise, while the hairline already says
- * "this is a separate thing". The colours are derived from the colour scheme so they follow
- * Material You when it is on.
+ * Every panel is a flat tonal fill with a hairline around it. Depth comes from
+ * the surface steps in the colour scheme, not from shadows or gradients on the
+ * cards themselves: on a screen this dense a second edge would read as noise.
  */
 @Immutable
 data class SurfaceColors(
@@ -38,7 +37,7 @@ data class SurfaceColors(
 )
 
 internal fun surfaceColors(scheme: ColorScheme) = SurfaceColors(
-    fill = scheme.surface,
+    fill = scheme.surfaceContainer,
     fillNested = scheme.surfaceContainerHigh,
     well = scheme.surfaceContainerLowest,
     hairline = scheme.outlineVariant,
@@ -49,13 +48,13 @@ internal fun surfaceColors(scheme: ColorScheme) = SurfaceColors(
 
 val LocalSurfaceColors = compositionLocalOf {
     SurfaceColors(
-        fill = AstryxNeutral.Dark.surface,
-        fillNested = AstryxNeutral.Dark.surfaceMuted,
-        well = AstryxNeutral.Dark.background,
-        hairline = AstryxNeutral.Dark.border,
-        hairlineStrong = AstryxNeutral.Dark.borderEmphasized,
-        backdropTop = AstryxNeutral.Dark.background,
-        backdropBottom = AstryxNeutral.Dark.surface
+        fill = FrameScopePalette.Dark.surface,
+        fillNested = FrameScopePalette.Dark.surfaceMuted,
+        well = FrameScopePalette.Dark.background,
+        hairline = FrameScopePalette.Dark.border,
+        hairlineStrong = FrameScopePalette.Dark.borderEmphasized,
+        backdropTop = FrameScopePalette.Dark.background,
+        backdropBottom = FrameScopePalette.Dark.surface
     )
 }
 

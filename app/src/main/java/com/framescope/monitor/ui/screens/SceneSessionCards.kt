@@ -65,7 +65,7 @@ import com.framescope.monitor.core.hardwareCharts
 import com.framescope.monitor.core.loadWithGaps
 import com.framescope.monitor.core.frameTimeCeiling
 import com.framescope.monitor.core.plausibleTempC
-import com.framescope.monitor.ui.theme.AstryxNeutral
+import com.framescope.monitor.ui.theme.FrameScopePalette
 import com.framescope.monitor.ui.theme.MonoInline
 import com.framescope.monitor.ui.theme.Space
 import java.text.SimpleDateFormat
@@ -83,26 +83,26 @@ private object Scene {
     // Two flat surfaces, one hairline, and the Astryx neutral palette. Each
     // chart role has its own hue from the theme's chromatic family, so a reading
     // stays readable next to its label instead of shouting over the report.
-    val background = AstryxNeutral.Dark.background
-    val card = AstryxNeutral.Dark.surface
-    val border = AstryxNeutral.Dark.border
-    val grid = AstryxNeutral.Dark.borderEmphasized
-    val text = AstryxNeutral.Dark.textPrimary
-    val muted = AstryxNeutral.Dark.textSecondary
-    val blue = AstryxNeutral.Dark.textInfo  // actions and links
-    val fps = AstryxNeutral.Dark.green      // frame rate: the primary reading
-    val temp = AstryxNeutral.Dark.orange    // thermal: warning by meaning
-    val frame = AstryxNeutral.Dark.blue     // frame time
-    val total = AstryxNeutral.Dark.cyan     // total CPU load
-    val power = AstryxNeutral.Dark.pink     // power draw
-    val capacity = AstryxNeutral.Dark.yellow // battery capacity
-    val chipTemp = AstryxNeutral.Dark.teal  // chip temperature
-    val warnBack = AstryxNeutral.Dark.warningMuted
-    val warn = AstryxNeutral.Dark.textWarning
+    val background = FrameScopePalette.Dark.background
+    val card = FrameScopePalette.Dark.surface
+    val border = FrameScopePalette.Dark.border
+    val grid = FrameScopePalette.Dark.borderEmphasized
+    val text = FrameScopePalette.Dark.textPrimary
+    val muted = FrameScopePalette.Dark.textSecondary
+    val blue = FrameScopePalette.Dark.textInfo  // actions and links
+    val fps = FrameScopePalette.Dark.green      // frame rate: the primary reading
+    val temp = FrameScopePalette.Dark.orange    // thermal: warning by meaning
+    val frame = FrameScopePalette.Dark.blue     // frame time
+    val total = FrameScopePalette.Dark.cyan     // total CPU load
+    val power = FrameScopePalette.Dark.pink     // power draw
+    val capacity = FrameScopePalette.Dark.yellow // battery capacity
+    val chipTemp = FrameScopePalette.Dark.teal  // chip temperature
+    val warnBack = FrameScopePalette.Dark.warningMuted
+    val warn = FrameScopePalette.Dark.textWarning
     // Four distinguishable cluster lines, each from a different family.
     val cluster = listOf(
-        AstryxNeutral.Dark.purple, AstryxNeutral.Dark.teal,
-        AstryxNeutral.Dark.yellow, AstryxNeutral.Dark.pink
+        FrameScopePalette.Dark.purple, FrameScopePalette.Dark.teal,
+        FrameScopePalette.Dark.yellow, FrameScopePalette.Dark.pink
     )
 }
 
@@ -230,7 +230,7 @@ private val tnumBody = MonoInline.copy(
 @Composable
 private fun SceneCard(
     modifier: Modifier = Modifier,
-    radius: Dp = AstryxNeutral.radiusContainer,
+    radius: Dp = FrameScopePalette.radiusContainer,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(radius)
@@ -433,12 +433,12 @@ fun AppIcon(packageName: String) {
             bitmap = bitmap.asImageBitmap(),
             contentDescription = null,
             modifier = Modifier.size(40.dp)
-                .clip(RoundedCornerShape(AstryxNeutral.radiusInner))
+                .clip(RoundedCornerShape(FrameScopePalette.radiusInner))
         )
     } else {
         Box(
             Modifier.size(40.dp)
-                .background(Scene.card, RoundedCornerShape(AstryxNeutral.radiusInner)),
+                .background(Scene.card, RoundedCornerShape(FrameScopePalette.radiusInner)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -472,7 +472,7 @@ fun SceneSessionCards(
         // Card 1 - a warning only, never a cool "0 seconds" status strip.
         val hot = peak != null && peak >= 85f
         if (hot) {
-            val warnShape = RoundedCornerShape(AstryxNeutral.radiusInner)
+            val warnShape = RoundedCornerShape(FrameScopePalette.radiusInner)
             Box(
                 Modifier.fillMaxWidth()
                     .background(Scene.warnBack, warnShape)

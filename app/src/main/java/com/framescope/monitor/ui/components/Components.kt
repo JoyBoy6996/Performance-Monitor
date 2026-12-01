@@ -56,7 +56,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.framescope.monitor.ui.theme.AstryxNeutral
+import com.framescope.monitor.ui.theme.FrameScopePalette
 import com.framescope.monitor.ui.theme.LocalMotionEnabled
 import com.framescope.monitor.ui.theme.LocalSurfaceColors
 import com.framescope.monitor.ui.theme.hairlineSurface
@@ -91,7 +91,7 @@ fun Panel(
     containerColor: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
-    contentPadding: Dp = Space.lg,
+    contentPadding: Dp = Space.md,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Box(
@@ -134,7 +134,7 @@ fun SectionHeader(
     ) {
         Text(
             text = text,
-            style = SectionLabel,
+            style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
@@ -239,7 +239,7 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     textColor: Color = color
 ) {
-    val shape = RoundedCornerShape(AstryxNeutral.radiusInner)
+    val shape = RoundedCornerShape(FrameScopePalette.radiusInner)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -634,7 +634,7 @@ fun SegmentedOptions(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(AstryxNeutral.radiusContainer)
+    val shape = RoundedCornerShape(FrameScopePalette.radiusContainer)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -670,7 +670,7 @@ fun SegmentedOptions(
                     .then(
                         if (isSelected) {
                             Modifier
-                                .clip(RoundedCornerShape(AstryxNeutral.radiusInner))
+                                .clip(RoundedCornerShape(FrameScopePalette.radiusInner))
                                 .background(background)
                         } else {
                             Modifier
@@ -732,7 +732,7 @@ fun ChipRow(
                 animationSpec = tween(160),
                 label = "chipContent"
             )
-            val shape = RoundedCornerShape(AstryxNeutral.radiusInner)
+            val shape = RoundedCornerShape(FrameScopePalette.radiusInner)
             // A toggle that has no effect right now is faded out.
             val faded = option in dimmed
             Row(
@@ -953,7 +953,7 @@ fun MonoField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true
 ) {
-    val shape = RoundedCornerShape(AstryxNeutral.radiusElement)
+    val shape = RoundedCornerShape(FrameScopePalette.radiusElement)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,

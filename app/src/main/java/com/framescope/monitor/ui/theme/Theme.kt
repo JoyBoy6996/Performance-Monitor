@@ -21,8 +21,7 @@ import com.framescope.monitor.core.ThemeMode
  *
  * These are deliberately kept out of [androidx.compose.material3.ColorScheme]: a green frame
  * rate means "healthy", not "brand", and the brand colour stays free for interactive elements.
- * Every value has a light and a dark variant that was picked against its own surface, so the
- * palette stays legible in both themes and with Material You enabled.
+ * Every value has a light and a dark endpoint picked against its own tonal surface.
  */
 @Immutable
 data class StatusColors(
@@ -48,41 +47,41 @@ data class StatusColors(
 )
 
 private val DarkStatus = StatusColors(
-    good = AstryxNeutral.Dark.textSuccess,
-    onGood = AstryxNeutral.Dark.background,
-    goodContainer = AstryxNeutral.Dark.successMuted,
-    onGoodContainer = AstryxNeutral.Dark.textSuccess,
-    warn = AstryxNeutral.Dark.textWarning,
-    onWarn = AstryxNeutral.Dark.background,
-    warnContainer = AstryxNeutral.Dark.warningMuted,
-    onWarnContainer = AstryxNeutral.Dark.textWarning,
-    critical = AstryxNeutral.Dark.textError,
-    onCritical = AstryxNeutral.Dark.background,
-    criticalContainer = AstryxNeutral.Dark.errorMuted,
-    onCriticalContainer = AstryxNeutral.Dark.textError,
-    idle = AstryxNeutral.Dark.textSecondary,
-    track = AstryxNeutral.Dark.accentMuted,
-    grid = AstryxNeutral.Dark.borderEmphasized,
-    gridStrong = AstryxNeutral.Dark.textSecondary
+    good = FrameScopePalette.Dark.textSuccess,
+    onGood = FrameScopePalette.Dark.background,
+    goodContainer = FrameScopePalette.Dark.successMuted,
+    onGoodContainer = FrameScopePalette.Dark.textSuccess,
+    warn = FrameScopePalette.Dark.textWarning,
+    onWarn = FrameScopePalette.Dark.background,
+    warnContainer = FrameScopePalette.Dark.warningMuted,
+    onWarnContainer = FrameScopePalette.Dark.textWarning,
+    critical = FrameScopePalette.Dark.textError,
+    onCritical = FrameScopePalette.Dark.background,
+    criticalContainer = FrameScopePalette.Dark.errorMuted,
+    onCriticalContainer = FrameScopePalette.Dark.textError,
+    idle = FrameScopePalette.Dark.textSecondary,
+    track = FrameScopePalette.Dark.accentMuted,
+    grid = FrameScopePalette.Dark.borderEmphasized,
+    gridStrong = FrameScopePalette.Dark.textSecondary
 )
 
 private val LightStatus = StatusColors(
-    good = AstryxNeutral.Light.textSuccess,
+    good = FrameScopePalette.Light.textSuccess,
     onGood = Color(0xFFFFFFFF),
-    goodContainer = AstryxNeutral.Light.successMuted,
-    onGoodContainer = AstryxNeutral.Light.green,
-    warn = AstryxNeutral.Light.textWarning,
+    goodContainer = FrameScopePalette.Light.successMuted,
+    onGoodContainer = FrameScopePalette.Light.green,
+    warn = FrameScopePalette.Light.textWarning,
     onWarn = Color(0xFFFFFFFF),
-    warnContainer = AstryxNeutral.Light.warningMuted,
-    onWarnContainer = AstryxNeutral.Light.yellow,
-    critical = AstryxNeutral.Light.textError,
+    warnContainer = FrameScopePalette.Light.warningMuted,
+    onWarnContainer = FrameScopePalette.Light.yellow,
+    critical = FrameScopePalette.Light.textError,
     onCritical = Color(0xFFFFFFFF),
-    criticalContainer = AstryxNeutral.Light.errorMuted,
-    onCriticalContainer = AstryxNeutral.Light.red,
-    idle = AstryxNeutral.Light.textSecondary,
-    track = AstryxNeutral.Light.accentMuted,
-    grid = AstryxNeutral.Light.borderEmphasized,
-    gridStrong = AstryxNeutral.Light.textSecondary
+    criticalContainer = FrameScopePalette.Light.errorMuted,
+    onCriticalContainer = FrameScopePalette.Light.red,
+    idle = FrameScopePalette.Light.textSecondary,
+    track = FrameScopePalette.Light.accentMuted,
+    grid = FrameScopePalette.Light.borderEmphasized,
+    gridStrong = FrameScopePalette.Light.textSecondary
 )
 
 /**
@@ -90,8 +89,8 @@ private val LightStatus = StatusColors(
  *
  * A frame rate is green, a frame time is blue, the CPU is violet. These are not
  * "good" and "bad": they tell which line is which when several of them share a
- * chart, and they stay the same in every theme so a reading never changes its
- * meaning because the phone switched to light mode.
+ * chart. Each theme has its own endpoint, but the identity of a line never
+ * changes when the phone switches theme.
  */
 @Immutable
 data class MetricColors(
@@ -106,25 +105,25 @@ data class MetricColors(
 )
 
 private val DarkMetricColors = MetricColors(
-    fps = AstryxNeutral.Dark.green,
-    frameTime = AstryxNeutral.Dark.blue,
-    cpu = AstryxNeutral.Dark.purple,
-    gpu = AstryxNeutral.Dark.teal,
-    temperature = AstryxNeutral.Dark.orange,
-    ram = AstryxNeutral.Dark.cyan,
-    power = AstryxNeutral.Dark.pink,
-    battery = AstryxNeutral.Dark.yellow
+    fps = FrameScopePalette.Dark.green,
+    frameTime = FrameScopePalette.Dark.blue,
+    cpu = FrameScopePalette.Dark.purple,
+    gpu = FrameScopePalette.Dark.teal,
+    temperature = FrameScopePalette.Dark.orange,
+    ram = FrameScopePalette.Dark.cyan,
+    power = FrameScopePalette.Dark.pink,
+    battery = FrameScopePalette.Dark.yellow
 )
 
 private val LightMetricColors = MetricColors(
-    fps = AstryxNeutral.Light.green,
-    frameTime = AstryxNeutral.Light.blue,
-    cpu = AstryxNeutral.Light.purple,
-    gpu = AstryxNeutral.Light.teal,
-    temperature = AstryxNeutral.Light.orange,
-    ram = AstryxNeutral.Light.cyan,
-    power = AstryxNeutral.Light.pink,
-    battery = AstryxNeutral.Light.yellow
+    fps = FrameScopePalette.Light.green,
+    frameTime = FrameScopePalette.Light.blue,
+    cpu = FrameScopePalette.Light.purple,
+    gpu = FrameScopePalette.Light.teal,
+    temperature = FrameScopePalette.Light.orange,
+    ram = FrameScopePalette.Light.cyan,
+    power = FrameScopePalette.Light.pink,
+    battery = FrameScopePalette.Light.yellow
 )
 
 /**
@@ -153,76 +152,82 @@ val MaterialTheme.metric: MetricColors
     @ReadOnlyComposable
     get() = LocalMetricColors.current
 
+/**
+ * The dark scheme: a cool blue primary on near-black tonal steps.
+ *
+ * Green is never a button colour here, so a green trace still reads as a
+ * frame-rate reading rather than as an affirmative action.
+ */
 private val DarkScheme = darkColorScheme(
-    primary = AstryxNeutral.Dark.accent,
-    onPrimary = AstryxNeutral.Dark.background,
-    primaryContainer = AstryxNeutral.Dark.accentMuted,
-    onPrimaryContainer = AstryxNeutral.Dark.textPrimary,
-    // The chrome is neutral: green stays a frame-rate reading and never becomes a button colour.
-    secondary = AstryxNeutral.Dark.textSecondary,
-    onSecondary = AstryxNeutral.Dark.background,
-    secondaryContainer = AstryxNeutral.Dark.surfaceMuted,
-    onSecondaryContainer = AstryxNeutral.Dark.textPrimary,
-    tertiary = AstryxNeutral.Dark.accentMuted,
-    onTertiary = AstryxNeutral.Dark.background,
-    tertiaryContainer = AstryxNeutral.Dark.surfaceMuted,
-    onTertiaryContainer = AstryxNeutral.Dark.textPrimary,
-    error = AstryxNeutral.Dark.textError,
-    onError = AstryxNeutral.Dark.background,
-    errorContainer = AstryxNeutral.Dark.errorMuted,
-    onErrorContainer = AstryxNeutral.Dark.textError,
-    background = AstryxNeutral.Dark.background,
-    onBackground = AstryxNeutral.Dark.textPrimary,
-    surface = AstryxNeutral.Dark.surface,
-    onSurface = AstryxNeutral.Dark.textPrimary,
-    surfaceVariant = AstryxNeutral.Dark.surfaceMuted,
-    onSurfaceVariant = AstryxNeutral.Dark.textSecondary,
-    surfaceContainerLowest = AstryxNeutral.Dark.background,
-    surfaceContainerLow = AstryxNeutral.Dark.background,
-    surfaceContainer = AstryxNeutral.Dark.surface,
-    surfaceContainerHigh = AstryxNeutral.Dark.surfaceMuted,
-    surfaceContainerHighest = AstryxNeutral.Dark.borderEmphasized,
-    surfaceTint = AstryxNeutral.Dark.accent,
-    inverseSurface = AstryxNeutral.Dark.textPrimary,
-    inverseOnSurface = AstryxNeutral.Dark.background,
-    outline = AstryxNeutral.Dark.borderEmphasized,
-    outlineVariant = AstryxNeutral.Dark.border,
+    primary = FrameScopePalette.Dark.accent,
+    onPrimary = FrameScopePalette.Dark.background,
+    primaryContainer = FrameScopePalette.Dark.accentMuted,
+    onPrimaryContainer = FrameScopePalette.Dark.textPrimary,
+    secondary = FrameScopePalette.Dark.textSecondary,
+    onSecondary = FrameScopePalette.Dark.background,
+    secondaryContainer = FrameScopePalette.Dark.surfaceMuted,
+    onSecondaryContainer = FrameScopePalette.Dark.textPrimary,
+    tertiary = FrameScopePalette.Dark.textInfo,
+    onTertiary = FrameScopePalette.Dark.background,
+    tertiaryContainer = FrameScopePalette.Dark.accentMuted,
+    onTertiaryContainer = FrameScopePalette.Dark.textPrimary,
+    error = FrameScopePalette.Dark.error,
+    onError = FrameScopePalette.Dark.background,
+    errorContainer = FrameScopePalette.Dark.errorMuted,
+    onErrorContainer = FrameScopePalette.Dark.textError,
+    background = FrameScopePalette.Dark.background,
+    onBackground = FrameScopePalette.Dark.textPrimary,
+    surface = FrameScopePalette.Dark.surface,
+    onSurface = FrameScopePalette.Dark.textPrimary,
+    surfaceVariant = FrameScopePalette.Dark.surfaceMuted,
+    onSurfaceVariant = FrameScopePalette.Dark.textSecondary,
+    surfaceContainerLowest = FrameScopePalette.Dark.background,
+    surfaceContainerLow = FrameScopePalette.Dark.background,
+    surfaceContainer = FrameScopePalette.Dark.surface,
+    surfaceContainerHigh = FrameScopePalette.Dark.surfaceMuted,
+    surfaceContainerHighest = FrameScopePalette.Dark.surfaceRaised,
+    surfaceTint = FrameScopePalette.Dark.accent,
+    inverseSurface = FrameScopePalette.Dark.textPrimary,
+    inverseOnSurface = FrameScopePalette.Dark.background,
+    outline = FrameScopePalette.Dark.borderEmphasized,
+    outlineVariant = FrameScopePalette.Dark.border,
     scrim = Color(0xFF000000)
 )
 
+/** The same tonal instrument case in daylight. */
 private val LightScheme = lightColorScheme(
-    primary = AstryxNeutral.Light.accent,
+    primary = FrameScopePalette.Light.accent,
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = AstryxNeutral.Light.accentMuted,
-    onPrimaryContainer = AstryxNeutral.Light.textPrimary,
-    secondary = AstryxNeutral.Light.textSecondary,
+    primaryContainer = FrameScopePalette.Light.accentMuted,
+    onPrimaryContainer = FrameScopePalette.Light.textPrimary,
+    secondary = FrameScopePalette.Light.textSecondary,
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = AstryxNeutral.Light.surfaceMuted,
-    onSecondaryContainer = AstryxNeutral.Light.textPrimary,
-    tertiary = AstryxNeutral.Light.accentMuted,
-    onTertiary = AstryxNeutral.Light.textPrimary,
-    tertiaryContainer = AstryxNeutral.Light.surfaceMuted,
-    onTertiaryContainer = AstryxNeutral.Light.textPrimary,
-    error = AstryxNeutral.Light.textError,
+    secondaryContainer = FrameScopePalette.Light.surfaceMuted,
+    onSecondaryContainer = FrameScopePalette.Light.textPrimary,
+    tertiary = FrameScopePalette.Light.textInfo,
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = FrameScopePalette.Light.accentMuted,
+    onTertiaryContainer = FrameScopePalette.Light.textPrimary,
+    error = FrameScopePalette.Light.error,
     onError = Color(0xFFFFFFFF),
-    errorContainer = AstryxNeutral.Light.errorMuted,
-    onErrorContainer = AstryxNeutral.Light.textError,
-    background = AstryxNeutral.Light.background,
-    onBackground = AstryxNeutral.Light.textPrimary,
-    surface = AstryxNeutral.Light.surface,
-    onSurface = AstryxNeutral.Light.textPrimary,
-    surfaceVariant = AstryxNeutral.Light.surfaceMuted,
-    onSurfaceVariant = AstryxNeutral.Light.textSecondary,
-    surfaceContainerLowest = AstryxNeutral.Light.surface,
-    surfaceContainerLow = AstryxNeutral.Light.background,
-    surfaceContainer = AstryxNeutral.Light.surfaceMuted,
-    surfaceContainerHigh = AstryxNeutral.Light.accentMuted,
-    surfaceContainerHighest = AstryxNeutral.Light.borderEmphasized,
-    surfaceTint = AstryxNeutral.Light.accent,
-    inverseSurface = AstryxNeutral.Light.accent,
+    errorContainer = FrameScopePalette.Light.errorMuted,
+    onErrorContainer = FrameScopePalette.Light.textError,
+    background = FrameScopePalette.Light.background,
+    onBackground = FrameScopePalette.Light.textPrimary,
+    surface = FrameScopePalette.Light.surface,
+    onSurface = FrameScopePalette.Light.textPrimary,
+    surfaceVariant = FrameScopePalette.Light.surfaceMuted,
+    onSurfaceVariant = FrameScopePalette.Light.textSecondary,
+    surfaceContainerLowest = FrameScopePalette.Light.surface,
+    surfaceContainerLow = FrameScopePalette.Light.background,
+    surfaceContainer = FrameScopePalette.Light.surfaceMuted,
+    surfaceContainerHigh = FrameScopePalette.Light.accentMuted,
+    surfaceContainerHighest = FrameScopePalette.Light.surfaceRaised,
+    surfaceTint = FrameScopePalette.Light.accent,
+    inverseSurface = FrameScopePalette.Light.accent,
     inverseOnSurface = Color(0xFFFFFFFF),
-    outline = AstryxNeutral.Light.borderEmphasized,
-    outlineVariant = AstryxNeutral.Light.border,
+    outline = FrameScopePalette.Light.textSecondary,
+    outlineVariant = FrameScopePalette.Light.borderEmphasized,
     scrim = Color(0xFF000000)
 )
 

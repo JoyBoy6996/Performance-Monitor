@@ -6,31 +6,36 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Astryx Neutral radii: inner / element / container / page.
- *
- * The 4dp spacing grid is kept: rounding is a multiple of the same grid, and
- * panels keep the quiet 12dp container radius instead of the more decorative
- * 20dp shape they had before.
+ * Material 3 shapes. Panels are generously rounded so a screen of readings
+ * reads as a set of instruments, not a wall of tables.
  */
 val FrameScopeShapes = Shapes(
-    extraSmall = RoundedCornerShape(AstryxNeutral.radiusInner),
-    small = RoundedCornerShape(AstryxNeutral.radiusElement),
-    medium = RoundedCornerShape(AstryxNeutral.radiusContainer),
-    large = RoundedCornerShape(AstryxNeutral.radiusContainer),
-    extraLarge = RoundedCornerShape(AstryxNeutral.radiusPage)
+    extraSmall = RoundedCornerShape(FrameScopePalette.radiusInner),
+    small = RoundedCornerShape(FrameScopePalette.radiusElement),
+    medium = RoundedCornerShape(FrameScopePalette.radiusContainer),
+    large = RoundedCornerShape(FrameScopePalette.radiusContainer),
+    extraLarge = RoundedCornerShape(FrameScopePalette.radiusPage)
 )
 
 /**
- * Spacing scale. The app uses a 4dp grid; everything else is a multiple of it so panels,
- * rows and charts line up across screens.
+ * Spacing scale on an 8dp rhythm, with 4dp available for tight pairs.
+ * Reusable components take these tokens instead of literal padding so a
+ * layout change is one edit rather than a sweep through every screen.
  */
 object Space {
-    val xs: Dp = 4.dp
-    val sm: Dp = 8.dp
-    val md: Dp = 12.dp
-    val lg: Dp = 16.dp
-    val xl: Dp = 24.dp
+    val xxs: Dp = 4.dp
+    val xs: Dp = 8.dp
+    val sm: Dp = 16.dp
+    val md: Dp = 24.dp
+    val lg: Dp = 32.dp
+    val xl: Dp = 48.dp
 
     /** Horizontal page gutter. */
     val gutter: Dp = 16.dp
+
+    /** Gutter on medium and expanded windows. */
+    val gutterWide: Dp = 24.dp
+
+    /** Smallest comfortable touch target. */
+    val touch: Dp = 48.dp
 }

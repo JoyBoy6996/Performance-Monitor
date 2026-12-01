@@ -53,7 +53,7 @@ import com.framescope.monitor.ui.components.SegmentedOptions
 import com.framescope.monitor.ui.components.SettingRow
 import com.framescope.monitor.ui.components.Sparkline
 import com.framescope.monitor.ui.components.ValueSlider
-import com.framescope.monitor.ui.theme.AstryxNeutral
+import com.framescope.monitor.ui.theme.FrameScopePalette
 import com.framescope.monitor.ui.theme.MonoBlock
 import com.framescope.monitor.ui.theme.Space
 import com.framescope.monitor.ui.theme.status
@@ -457,8 +457,8 @@ private fun HudPreview(
                             .height(46.dp),
                         color = HudGood,
                         target = threshold.toFloat(),
-                        trackColor = AstryxNeutral.Dark.accentMuted,
-                        gridColor = AstryxNeutral.Dark.borderEmphasized
+                        trackColor = FrameScopePalette.Dark.accentMuted,
+                        gridColor = FrameScopePalette.Dark.borderEmphasized
                     )
                 }
                 if (expanded && style.uppercase() != "COMPACT") {
@@ -587,7 +587,7 @@ private fun overlayRowValue(
 
 // The floating widget is always dark, even when the app is in its light theme.
 // These are the same neutral dark endpoints the overlay WindowManager views use.
-private val HudBackground = AstryxNeutral.Dark.background.copy(alpha = 0.94f)
-private val HudText = AstryxNeutral.Dark.textPrimary
-private val HudMuted = AstryxNeutral.Dark.textSecondary
-private val HudGood = AstryxNeutral.Dark.textSuccess
+private val HudBackground = FrameScopePalette.Dark.background.copy(alpha = 0.94f)
+private val HudText = FrameScopePalette.Dark.textPrimary
+private val HudMuted = FrameScopePalette.Dark.textSecondary
+private val HudGood = FrameScopePalette.Dark.textSuccess

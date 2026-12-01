@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.framescope.monitor.core.FpsState
+import com.framescope.monitor.core.isFpsAppIdle
 import com.framescope.monitor.core.isFpsReadingIdle
 import com.framescope.monitor.core.LiveHistory
 import com.framescope.monitor.core.MetricAvailability
@@ -683,6 +684,9 @@ fun DashboardCustomisation(
 /** The state of the frame rate in words. */
 @Composable
 fun frameRateStatus(fps: FpsState, threshold: Int): String = when {
+    // An app that is on the screen and has stopped drawing is not a lost
+    // signal: it is idle, and its frame rate is a real zero.
+    isFpsAppIdle(fps) -> "Idle"
     isFpsReadingIdle(fps) -> "No signal"
     fps.fps >= threshold -> "Stable"
     fps.fps >= threshold * 0.75f -> "Dropping"

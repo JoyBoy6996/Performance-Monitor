@@ -36,6 +36,7 @@ import com.framescope.monitor.core.OverlayStyle
 import com.framescope.monitor.core.SystemMetrics
 import com.framescope.monitor.core.deviceTemperatureC
 import com.framescope.monitor.core.finiteOrNull
+import com.framescope.monitor.core.isFpsAppIdle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -662,11 +663,15 @@ class OverlayService : Service() {
         // signal", warming up, no provider or stale sample clears it here at the
         // same moment it clears the dashboard.
         val idle = fpsShouldBeIdle(fpsState)
-        fpsText?.text = if (idle) "--" else "%.1f".format(fpsVal)
+        // An app that is on the screen and has stopped drawing has a frame
+        // rate of zero. That is a number, not a missing reading, so the pill
+        // shows "0" and not "--".
+        val appIdle = isFpsAppIdle(fpsState)
+        fpsText?.text = pillFpsText(fpsState)
         fpsText?.setTextColor(
             if (idle) Color.parseColor("#94A3B8") else OverlayViews.fpsColor(fpsVal, target)
         )
-        frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, !idle)
+        frameText?.text = pillFrameTimeText(fpsState.frameTimeMs, !idle && !appIdle)
 
         graphView?.setValues(
             if (idle) emptyList() else fpsState.history,
@@ -682,8 +687,8 @@ class OverlayService : Service() {
 
         // Cap is deliberately absent: it belongs to the saved session detail,
         // never to the live overlay.
-        rowViews["FPS"]?.text = if (idle) "--" else "%.1f".format(fpsVal)
-        rowViews["FRAME"]?.text = if (idle) "--" else "%.1f ms".format(fpsState.frameTimeMs)
+        rowViews["FPS"]?.text = pillFpsText(fpsState)
+        rowViews["FRAME"]?.text = if (idle || appIdle) "--" else "%.1f ms".format(fpsState.frameTimeMs)
         rowViews["CPU"]?.text = system.cpuPercent.finiteOrNull()?.let { "${it.roundToInt()}%" } ?: "--"
         rowViews["CPUF"]?.text = system.cpuFreqMHz?.let { "$it MHz" } ?: "--"
         rowViews["GPU"]?.text = system.gpuFreqMHz?.let { "$it MHz" } ?: (system.gpuName ?: "--")

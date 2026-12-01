@@ -51,13 +51,16 @@ class MetricValueTest {
     @Test
     fun theStatesAreDistinctSoTheUserCanBeToldWhy() {
         val states = MetricAvailability.entries.toSet()
-        assertEquals(7, states.size)
+        assertEquals(8, states.size)
         assertTrue(MetricAvailability.SHIZUKU_REQUIRED in states)
         assertTrue(MetricAvailability.PERMISSION_REQUIRED in states)
         assertTrue(MetricAvailability.UNSUPPORTED in states)
         assertTrue(MetricAvailability.WARMING_UP in states)
         assertTrue(MetricAvailability.STALE in states)
         assertTrue(MetricAvailability.ERROR in states)
+        // An app that is on the screen and has stopped drawing is its own
+        // state: it is not a missing measurement and not a broken one.
+        assertTrue(MetricAvailability.IDLE in states)
     }
 
     @Test

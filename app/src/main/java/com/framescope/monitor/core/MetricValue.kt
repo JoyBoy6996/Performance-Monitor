@@ -30,6 +30,15 @@ enum class MetricAvailability {
     /** The value was measured but is too old to present as live. */
     STALE,
 
+    /**
+     * The app in front is known, and it is not drawing anything right now.
+     *
+     * A screen that does not move presents no frames, so its frame rate is a
+     * real zero and not a missing measurement. It is not "no signal": the app
+     * is there, it simply has nothing new to draw.
+     */
+    IDLE,
+
     /** The collector ran and failed. */
     ERROR
 }

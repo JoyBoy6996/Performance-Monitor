@@ -1,6 +1,7 @@
 package com.framescope.monitor.overlay
 
 import com.framescope.monitor.core.FpsState
+import com.framescope.monitor.core.isFpsAppIdle
 import com.framescope.monitor.core.isFpsReadingIdle
 import kotlin.math.roundToInt
 
@@ -43,3 +44,21 @@ internal fun pillFrameTimeText(frameTimeMs: Float, valid: Boolean): String {
  * it in the same tick. A real fallback reading with its own source label stays.
  */
 internal fun fpsShouldBeIdle(state: FpsState): Boolean = isFpsReadingIdle(state)
+
+/**
+ * The frame rate on the pill.
+ *
+ * Three answers, and they must not look the same:
+ *
+ * - a number, when the app is drawing;
+ * - `0`, when the app in front is known and has simply stopped drawing. A
+ *   screen that does not move presents no frames, and that is a real zero,
+ *   not a missing measurement;
+ * - `--`, when there is nothing to measure at all: no shell, no app in front,
+ *   a provider that cannot work on this device.
+ */
+internal fun pillFpsText(state: FpsState): String = when {
+    isFpsAppIdle(state) -> "0"
+    fpsShouldBeIdle(state) -> "--"
+    else -> "%.1f".format(state.fps)
+}

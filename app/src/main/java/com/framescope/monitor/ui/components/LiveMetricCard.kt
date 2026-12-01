@@ -181,6 +181,7 @@ fun availabilityLabel(availability: MetricAvailability): String = when (availabi
     MetricAvailability.UNSUPPORTED -> "not reported"
     MetricAvailability.STALE -> "out of date"
     MetricAvailability.WARMING_UP -> "starting up"
+    MetricAvailability.IDLE -> "idle"
     MetricAvailability.ERROR -> "read failed"
     MetricAvailability.AVAILABLE -> ""
 }

@@ -9,6 +9,7 @@ import com.framescope.monitor.core.FpsState
 import com.framescope.monitor.core.MetricAvailability
 import com.framescope.monitor.core.clearedFpsState
 import com.framescope.monitor.core.finiteOrNull
+import com.framescope.monitor.core.fpsIdleState
 import com.framescope.monitor.shell.AccessState
 import com.framescope.monitor.shell.Parsers
 import com.framescope.monitor.shell.ShellCommands
@@ -278,6 +279,20 @@ class FpsSampler(
 
     /** Set when a layer was found but has not drawn two frames yet. */
     private var pendingWarmUpReason: String? = null
+
+    /** Why the layer was found but has nothing to show, when it is not warming up. */
+    private var pendingWarmUpAvailability: MetricAvailability = MetricAvailability.WARMING_UP
+
+    /**
+     * The app of the last real reading, and when it was taken.
+     *
+     * An app that was measured a moment ago and now presents no frames is
+     * idle: it is on the screen and it is simply not drawing. An app that was
+     * never measured is still warming up, and the two must not look the same
+     * on the pill.
+     */
+    private var lastReadingPackage: String? = null
+    private var lastReadingAtMs = 0L
 
     /** When the layer sweep may run again. */
     private var sweepNextAttemptAt = 0L
@@ -633,7 +648,7 @@ class FpsSampler(
                 source = "SurfaceFlinger latency",
                 kind = FpsSourceKind.SURFACE_FLAINGER_LATENCY,
                 reason = warmUp,
-                availability = MetricAvailability.WARMING_UP,
+                availability = pendingWarmUpAvailability,
                 nowUptime = nowUptime
             )
         }
@@ -1433,7 +1448,13 @@ class FpsSampler(
         val staleCount = samples.size - freshSamples.size
         if (freshSamples.isEmpty()) {
             if (cached != null && ++cachedLayerIdleTicks >= 2) clearLayerCache()
-            pendingWarmUpReason = "No layer of $pkg presented a frame recently"
+            val (idleAvailability, idleReason) = idleOrWarmingUp(pkg)
+            pendingWarmUpAvailability = idleAvailability
+            pendingWarmUpReason = if (idleAvailability == MetricAvailability.IDLE) {
+                idleReason
+            } else {
+                "No layer of $pkg presented a frame recently"
+            }
             val staleNote = if (staleCount > 0) "\n$staleCount layer(s) had only old frames" else ""
             _reports.value = retainReport(
                 _reports.value,
@@ -1455,7 +1476,13 @@ class FpsSampler(
         val usableSamples = freshSamples.filterNot { isNoiseLayer(it.name, ownPackage) }
         if (usableSamples.isEmpty()) {
             if (cached != null && ++cachedLayerIdleTicks >= 2) clearLayerCache()
-            pendingWarmUpReason = "No layer of $pkg presented a frame recently"
+            val (idleAvailability, idleReason) = idleOrWarmingUp(pkg)
+            pendingWarmUpAvailability = idleAvailability
+            pendingWarmUpReason = if (idleAvailability == MetricAvailability.IDLE) {
+                idleReason
+            } else {
+                "No layer of $pkg presented a frame recently"
+            }
             return null
         }
 
@@ -1756,11 +1783,12 @@ class FpsSampler(
         // that is what the interface showed before this check.
         if (rawFps != null && rawFps > 0f && !isPlausibleFps(rawFps)) return null
         if (rawFps == null || rawFps <= 0f) {
+            val (availability, reason) = idleOrWarmingUp(pkg)
             return publishUnavailable(
                 source = "gfxinfo",
                 kind = FpsSourceKind.GFXINFO,
-                reason = "Waiting for $pkg to report frames",
-                availability = MetricAvailability.WARMING_UP,
+                reason = reason,
+                availability = availability,
                 nowUptime = nowUptime
             )
         }
@@ -1802,6 +1830,11 @@ class FpsSampler(
         history.clear()
         sweepNextAttemptAt = 0L
         idleSweepNextAt = 0L
+        // The last real reading belongs to the app that made it. A new app has
+        // never been measured, so it is warming up and not idle.
+        lastReadingPackage = null
+        lastReadingAtMs = 0L
+        pendingWarmUpAvailability = MetricAvailability.WARMING_UP
         // The published FPS is deliberately left untouched. The device-wide
         // counter is continuous and replaces it within one poll; blanking here
         // made the pill show "--" on every approximate foreground flip.
@@ -1881,7 +1914,23 @@ class FpsSampler(
         // From here on a failed poll may hold this reading, but only for the app
         // that produced it and only until the shared freshness window runs out.
         readingHold.publish(reading, appPackage ?: detectedForegroundApp, SystemClock.elapsedRealtime())
+        lastReadingPackage = reading.appPackage ?: detectedForegroundApp
+        lastReadingAtMs = SystemClock.uptimeMillis()
     }
+
+    /**
+     * The state of an app that has nothing to draw right now.
+     *
+     * An app that was measured a moment ago and now presents no frames is
+     * idle, and its frame rate is a real zero. An app that was never measured
+     * is still warming up: the reading is about to arrive.
+     */
+    private fun idleOrWarmingUp(pkg: String): Pair<MetricAvailability, String> =
+        if (fpsIdleState(lastReadingPackage == pkg) == MetricAvailability.IDLE) {
+            MetricAvailability.IDLE to "The app is not drawing any frames right now"
+        } else {
+            MetricAvailability.WARMING_UP to "Waiting for $pkg to report frames"
+        }
 
     /**
      * Builds a "no new reading" state.

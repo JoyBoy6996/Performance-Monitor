@@ -117,6 +117,28 @@ internal fun isFpsReadingIdle(state: FpsState): Boolean =
         state.availability != MetricAvailability.AVAILABLE ||
         state.sampleAgeMs > FPS_SAMPLE_STALE_MS
 
+/**
+ * Whether the app in front is known and has simply stopped drawing.
+ *
+ * A screen that does not move presents no frames, so its frame rate is a real
+ * zero. It must not be shown as a missing measurement ("--"), and it must not
+ * be shown as the last number either: that number belonged to a frame that is
+ * long gone.
+ */
+internal fun isFpsAppIdle(state: FpsState): Boolean =
+    state.availability == MetricAvailability.IDLE
+
+/**
+ * The state of an app that has presented no frames at all.
+ *
+ * An app that was measured a moment ago and now presents no frames is idle:
+ * it is on the screen and it is simply not drawing, and its frame rate is a
+ * real zero. An app that was never measured is still warming up, and the two
+ * must not look the same.
+ */
+internal fun fpsIdleState(hasReadingForApp: Boolean): MetricAvailability =
+    if (hasReadingForApp) MetricAvailability.IDLE else MetricAvailability.WARMING_UP
+
 /** One real CPU cluster, named from the core numbers the device reports. */
 data class CpuGroupMetric(
     val name: String,

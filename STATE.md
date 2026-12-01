@@ -870,3 +870,36 @@ taken is a detail of the report, where it belongs.
   the load of the graphics unit, the power, the battery, the storage, the
   timing of the samples, the shape of the database and the identity of the
   app are all exactly as they were.
+
+## 1.2.42 - the pill of an app that is not drawing
+
+### The gap
+
+- The overlay pill showed "-- FPS" every time the screen stopped moving. The
+  measurement was right - an app that draws nothing presents no frames - but
+  the interface showed it as if nothing was being measured at all, and it
+  looked like a broken overlay.
+- A dash and a real zero are not the same answer. The dash means "there is
+  nothing to measure here": no shell, no app in front, a provider that cannot
+  work on this device. A screen that does not move is a real zero, and it
+  belongs to an app that is known and alive.
+
+### What it is now
+
+- The sampler remembers the app of the last real reading. An app that was
+  measured and now presents no frames is **idle**: its frame rate is zero, and
+  the pill says `0`. An app that was never measured is still **warming up**,
+  and the dash stays for it and for every other case of no data at all.
+- The dashboard says `Idle` for the same state, with the reason in plain
+  words, and the gauge reads zero.
+- The frame time of an idle app is "-- ms": there is no frame to time.
+- The reading that was there a moment ago is still carried for the freshness
+  window, so the pill does not flicker between a number and a zero while the
+  screen is still.
+
+### Why zero and not the last number
+
+- The last number belonged to a frame that is long gone. Scene's own overlay
+  moved the same way: it used to hold "FPS: 60.0" forever on a parked scene
+  and now parks with an honest state instead of a number that was true a
+  minute ago.

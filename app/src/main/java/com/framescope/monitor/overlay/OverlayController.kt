@@ -27,10 +27,8 @@ class OverlayController(
         ContextCompat.startForegroundService(context, Intent(context, OverlayService::class.java))
     },
     private val stopService: () -> Unit = {
-        ContextCompat.startForegroundService(
-            context,
-            Intent(context, OverlayService::class.java).setAction(OverlayService.ACTION_STOP)
-        )
+        context.stopService(Intent(context, OverlayService::class.java))
+        Unit
     }
 ) {
 

@@ -47,6 +47,17 @@ class SessionLoggerTest {
     )
 
     @Test
+    fun switchingAppsDoesNotCountTheNewAppsExistingFrames() {
+        val logger = SessionLogger(store())
+        logger.start("com.example.game", "Game", 80)
+        logger.onSample(sample(60f, 100), SystemMetrics(), 60)
+        logger.onSample(sample(60f, 160), SystemMetrics(), 60)
+        logger.onSample(sample(60f, 10000, appPackage = "com.example.other"), SystemMetrics(), 60)
+        logger.onSample(sample(60f, 10060, appPackage = "com.example.other"), SystemMetrics(), 60)
+        assertEquals(120, logger.currentLiveStats().totalFrames)
+    }
+
+    @Test
     fun theFrameTotalCountsTheFramesPresentedDuringTheRun() {
         val logger = SessionLogger(store())
         logger.start("com.example.game", "Game", 80)

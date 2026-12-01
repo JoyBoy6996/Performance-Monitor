@@ -74,7 +74,9 @@ class AppContainer(context: Context) {
     val overlay = OverlayController(
         context = context.applicationContext,
         onEnabled = { engine.startMeasurement() },
-        onDisabled = { engine.stopMeasurement() }
+        onDisabled = {
+            if (!engine.recording.value) engine.stopMeasurement()
+        }
     )
 
     init {

@@ -109,6 +109,27 @@ private fun JSONArray?.toCapChanges(): List<CapChange> {
     return out
 }
 
+/** Reads the segments of a run, ignoring anything that does not parse. */
+private fun JSONArray?.toSegments(): List<SessionSegment> {
+    if (this == null) return emptyList()
+    val out = ArrayList<SessionSegment>()
+    for (i in 0 until length()) {
+        val item = optJSONObject(i) ?: continue
+        out.add(
+            SessionSegment(
+                appPackage = item.optString("appPackage"),
+                source = item.optString("source"),
+                startOffsetMs = item.optLong("startOffsetMs"),
+                endOffsetMs = item.optLong("endOffsetMs"),
+                frames = item.optInt("frames"),
+                averageFps = item.optDouble("averageFps", 0.0).toFloat()
+            )
+        )
+    }
+    return out
+}
+
+
 /**
  * Persists recorded sessions and per-interval samples using an internal SQLite database,
  * with JSON backup support for easy export and sharing.
@@ -425,26 +446,6 @@ class SessionStore(context: Context) {
         return out
     }
 
-    /** Reads the segments of a run, ignoring anything that does not parse. */
-    private fun JSONArray?.toSegments(): List<SessionSegment> {
-        if (this == null) return emptyList()
-        val out = ArrayList<SessionSegment>()
-        for (i in 0 until length()) {
-            val item = optJSONObject(i) ?: continue
-            out.add(
-                SessionSegment(
-                    appPackage = item.optString("appPackage"),
-                    source = item.optString("source"),
-                    startOffsetMs = item.optLong("startOffsetMs"),
-                    endOffsetMs = item.optLong("endOffsetMs"),
-                    frames = item.optInt("frames"),
-                    averageFps = item.optDouble("averageFps", 0.0).toFloat()
-                )
-            )
-        }
-        return out
-    }
-
     private class SessionDatabaseHelper(context: Context) :
         SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
@@ -463,6 +464,7 @@ class SessionStore(context: Context) {
                     low1_percent REAL,
                     low5_percent REAL,
                     smoothness REAL,
+                    segments TEXT,
                     total_frames INTEGER,
                     jank_frames INTEGER,
                     avg_frame_time_ms REAL,
@@ -539,6 +541,7 @@ class SessionStore(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 13) addColumnIfMissing(db, TABLE_RECORDS, "segments", "TEXT")
             // Keep existing data on upgrade; do not drop tables.
             if (oldVersion < 12) {
                 addColumnIfMissing(db, TABLE_RECORDS, "series_times_ms", "TEXT")
@@ -720,6 +723,16 @@ class SessionStore(context: Context) {
                 put("avg_current_ma", record.avgCurrentMa.finiteOrNull())
                 put("voltage_mv", record.voltageMv)
                 put("battery_cycles", record.batteryCycles)
+                put("segments", JSONArray(record.segments.map { segment ->
+                    JSONObject().apply {
+                        put("appPackage", segment.appPackage)
+                        put("source", segment.source)
+                        put("startOffsetMs", segment.startOffsetMs)
+                        put("endOffsetMs", segment.endOffsetMs)
+                        put("frames", segment.frames)
+                        put("averageFps", segment.averageFps.toDouble())
+                    }
+                }).toString())
                 put("shell_logs", record.shellLogs)
                 put("note", record.note)
                 put("display_hz", record.displayHz.finiteOrNull())
@@ -794,6 +807,9 @@ class SessionStore(context: Context) {
                     list.add(
                         SessionRecord(
                             id = c.getString(c.getColumnIndexOrThrow("id")),
+                            segments = runCatching {
+                                JSONArray(c.getString(c.getColumnIndexOrThrow("segments"))).toSegments()
+                            }.getOrDefault(emptyList()),
                             appPackage = c.getString(c.getColumnIndexOrThrow("app_package")),
                             appLabel = c.getString(c.getColumnIndexOrThrow("app_label")),
                             startedAt = c.getLong(c.getColumnIndexOrThrow("started_at")),
@@ -972,7 +988,7 @@ class SessionStore(context: Context) {
 
         companion object {
             private const val DB_NAME = "framescope_sessions.db"
-            private const val DB_VERSION = 12
+            private const val DB_VERSION = 13
             private const val TABLE_RECORDS = "session_records"
             private const val TABLE_SAMPLES = "session_samples"
         }

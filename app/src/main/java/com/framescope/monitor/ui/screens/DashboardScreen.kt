@@ -990,7 +990,7 @@ private fun DeviceExtrasPanel(system: SystemMetrics, showGpu: Boolean = true) {
             StatCell(
                 label = "Battery",
                 value = system.batteryLevel?.toString() ?: "--",
-                unit = if (smoothness != null) "%" else "",
+                unit = "%",
                 accent = MaterialTheme.status.good,
                 meter = system.batteryLevel?.let { it / 100f },
                 availability = system.availabilityOf(SystemMetric.BATTERY_LEVEL),

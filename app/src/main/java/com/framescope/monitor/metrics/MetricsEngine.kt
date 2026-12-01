@@ -853,6 +853,7 @@ class MetricsEngine(
 
     fun startRecording() {
         if (_recording.value) return
+        startMeasurement()
         // What the device is, read at the moment the run starts. The shell
         // answers this better, but a run without Shizuku still knows the
         // platform of its chip and the clusters of its processor.

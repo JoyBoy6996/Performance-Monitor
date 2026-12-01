@@ -142,7 +142,9 @@ class OverlayService : Service() {
             // The notification closes the overlay, so the measurement goes with
             // it: with no pill on the screen there is nothing to show the
             // frame rate on. A recording that is running is left alone.
-            (applicationContext as? FrameScopeApp)?.container?.engine?.stopMeasurement()
+            (applicationContext as? FrameScopeApp)?.container?.engine?.let { engine ->
+                if (!engine.recording.value) engine.stopMeasurement()
+            }
             removeOverlay()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

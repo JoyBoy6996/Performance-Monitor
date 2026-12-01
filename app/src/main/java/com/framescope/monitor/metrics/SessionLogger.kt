@@ -385,6 +385,12 @@ class SessionLogger(private val store: SessionStore) {
         // The frames that were presented since the last poll. The counter of the sampler
         // only ever grows while it is looking at the same target, so a target change
         // shows up as a number that went backwards and is treated as a boundary.
+        val sameSource = segmentPackage == (fpsState.appPackage ?: currentPackage) &&
+            segmentSource == fpsState.sourceKind.name
+        if (!sameSource) {
+            lastTotalFrames = -1
+            lastJankFrames = -1
+        }
         val frameDelta = if (lastTotalFrames >= 0 && fpsState.totalFrames >= lastTotalFrames) {
             fpsState.totalFrames - lastTotalFrames
         } else {

@@ -43,3 +43,7 @@ internal fun DaemonFrame.measurementAgeMs(transportAgeMs: Long, nowPresentationN
         if (presentationEndNs > nowPresentationNs) Long.MAX_VALUE
         else (nowPresentationNs - presentationEndNs) / 1_000_000L
     } else transportAgeMs + sampleAgeMs
+
+
+internal fun DaemonFrame.fpsSourceLabel(): String =
+    if (producerId != null && layer != null) "SurfaceFlinger presented (daemon)" else "Daemon FPS estimate"

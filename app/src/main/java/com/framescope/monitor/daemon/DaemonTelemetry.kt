@@ -67,7 +67,9 @@ internal class DaemonTelemetry : TelemetrySource {
         startHardware()
         val pkg = foregroundPackage()
         hardwarePackage = pkg
+        val previousEpoch = fpsCollector.epoch
         val measured = fpsCollector.sample(pkg)
+        if (fpsCollector.epoch != previousEpoch) readingHold.clear()
         val nowMs = System.currentTimeMillis()
         val elapsedMs = SystemClock.elapsedRealtime()
         var carriedAgeMs = 0L
@@ -364,7 +366,6 @@ internal class DaemonFpsCollector {
     private fun shell(vararg command: String): String = boundedDaemonCommand(*command)
 
     companion object {
-        private const val MIN_PRESENTS = 8
         private val FRAMES_RE = Regex("""totalFrames\s*=\s*(\d+)""")
     }
 }

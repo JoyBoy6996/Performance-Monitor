@@ -133,13 +133,13 @@ class DaemonBootstrap(
                     delay(250)
                 }
                 val token = DaemonLaunch.newToken()
-                val result = hub.execShizukuSetup(DaemonLaunch.command(port, token, context.packageName))
-                check(result.ok) { result.err.ifBlank { "The helper could not launch." } }
+                val result = hub.execShizukuSetup(DaemonLaunch.command(port, token, context.packageName, context.applicationInfo.sourceDir))
+                check(result.ok) { (result.err + "\n" + result.out).replace(token, "[redacted]").trim().ifBlank { "The helper could not launch." } }
                 try {
                     verifyDaemon(port, token)
                 } catch (failure: Exception) {
                     val log = runCatching {
-                        hub.execShizukuSetup("tail -c 3000 /data/local/tmp/qstats_daemon.log").out
+                        hub.execShizukuSetup("tail -c 3000 /data/local/tmp/qstats_daemon_$port.log").let { it.out + "\n" + it.err }
                     }.getOrDefault("").replace(token, "[redacted]").trim()
                     error("Activation failed: ${failure.message}" + "\n" + log.ifBlank { "No startup log was available." })
                 }
@@ -157,6 +157,7 @@ class DaemonBootstrap(
     }
 
     private suspend fun verifyDaemon(port: Int, token: String) {
+        var lastFailure = "No telemetry frame received"
         repeat(3) {
             val ready = runCatching {
                 Socket().use { socket ->
@@ -167,14 +168,15 @@ class DaemonBootstrap(
                     writer.newLine()
                     writer.flush()
                     val reader = socket.getInputStream().bufferedReader()
-                    reader.readLine() == DaemonProtocol.OK &&
-                        DaemonProtocol.decode(reader.readLine().orEmpty()) != null
+                    check(reader.readLine() == DaemonProtocol.OK) { "Daemon authentication failed" }
+                    check(DaemonProtocol.decode(reader.readLine().orEmpty()) != null) { "Daemon returned no valid telemetry" }
+                    true
                 }
-            }.getOrDefault(false)
+            }.onFailure { lastFailure = it.message ?: it.javaClass.simpleName }.getOrDefault(false)
             if (ready) return
             delay(250)
         }
-        error("The helper did not return authenticated telemetry. Keep Shizuku running and retry.")
+        error("Helper connection failed on port $port: $lastFailure")
     }
 
     /** Step 3 (and the only step after a reboot): launch the daemon. */

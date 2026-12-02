@@ -19,9 +19,9 @@ class DaemonLaunchTest {
         assertTrue(command.contains("com.qstats.fpsmonitor.daemon.QstatsDaemonMain"))
         assertTrue(command.contains("--port 27910"))
         assertTrue(command.contains("--token $token"))
-        assertTrue(command.contains("nohup setsid"))
+        assertTrue(command.contains("trap '' HUP"))
         assertTrue(command.contains("</dev/null"))
-        assertTrue(command.contains("/data/local/tmp/qstats_daemon.log"))
+        assertTrue(command.contains("/data/local/tmp/qstats_daemon_27910.log"))
     }
 
     @Test

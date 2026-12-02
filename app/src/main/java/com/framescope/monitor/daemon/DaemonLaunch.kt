@@ -5,8 +5,8 @@ import java.security.SecureRandom
 /**
  * The one-line bootstrap sent through the phone's own ADB-over-TLS shell.
  *
- * Everything after `nohup setsid` is detached from the ADB connection, so
- * turning Wireless Debugging or Wi-Fi off afterwards cannot stop the daemon.
+ * The child ignores SIGHUP and starts a new session when setsid is available.
+ * Android may still stop it because of device process restrictions.
  * The token is hex and the port is an integer, so neither can inject a shell
  * command.
  */
@@ -20,21 +20,29 @@ internal object DaemonLaunch {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
-    fun command(port: Int, token: String, packageName: String = "com.qstats.fpsmonitor"): String {
+    fun command(port: Int, token: String, packageName: String = "com.qstats.fpsmonitor", apkPath: String? = null): String {
         require(port in 1024..65535) { "Invalid daemon port: $port" }
         require(TOKEN_RE.matches(token)) { "The daemon token must be 256 bits of hex" }
         require(packageName.matches(Regex("""[A-Za-z0-9_.]+"""))) { "Invalid package name" }
 
+        val apk = apkPath?.let { path ->
+            require(path.startsWith("/") && !path.contains('\n')) { "Invalid APK path" }
+            "'" + path.replace("'", "'\"'\"'") + "'"
+        }
         return buildString {
-            append("APK=$(pm path $packageName | head -n 1 | cut -d: -f2); ")
-            append("nohup setsid sh -c ")
-            append('"')
-            append("CLASSPATH=\$APK /system/bin/app_process /system/bin ")
-            append("com.qstats.fpsmonitor.daemon.QstatsDaemonMain ")
-            append("--port $port --token $token")
-            append('"')
-            append(" >/data/local/tmp/qstats_daemon.log 2>&1 </dev/null & ")
-            append("echo qstats-daemon-launched")
+            if (apk != null) append("APK=$apk; ")
+            else append("APK=$(pm path $packageName | head -n 1 | cut -d: -f2); ")
+            append("test -r \"\$APK\" || { echo 'Installed APK is not readable' >&2; exit 1; }; ")
+            append("LOG=/data/local/tmp/qstats_daemon_$port.log; ")
+            append("umask 077; : >\"\$LOG\" || { echo 'Cannot create daemon log in /data/local/tmp' >&2; exit 1; }; ")
+            append("export CLASSPATH=\"\$APK\"; ")
+            append("if command -v setsid >/dev/null 2>&1; then DETACH=setsid; else DETACH=; fi; ")
+            append("(trap '' HUP; exec \$DETACH /system/bin/app_process /system/bin ")
+            append("com.qstats.fpsmonitor.daemon.QstatsDaemonMain --port $port --token $token")
+            append(") >\"\$LOG\" 2>&1 </dev/null & ")
+            append("PID=\$!; sleep 1; ")
+            append("if kill -0 \$PID 2>/dev/null; then echo qstats-daemon-launched; ")
+            append("else cat \"\$LOG\" >&2; echo 'Daemon exited during startup' >&2; exit 1; fi")
         }
     }
 }

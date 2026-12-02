@@ -141,8 +141,7 @@ class DaemonBootstrap(
                     val log = runCatching {
                         hub.execShizukuSetup("tail -c 3000 /data/local/tmp/qstats_daemon.log").out
                     }.getOrDefault("").replace(token, "[redacted]").trim()
-                    error("Activation failed: ${failure.message}
-${log.ifBlank { "No startup log was available." }}")
+                    error("Activation failed: ${failure.message}" + "\n" + log.ifBlank { "No startup log was available." })
                 }
                 settings.daemonPort.value = port
                 settings.daemonToken.value = token

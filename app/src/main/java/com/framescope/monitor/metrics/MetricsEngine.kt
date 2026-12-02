@@ -166,6 +166,9 @@ class MetricsEngine(
     private var startTelemetryRaw: String = ""
 
     /** When the current run was started, on the elapsed clock. */
+    internal var recordingGeneration = 0L
+        private set
+    private var recordingStartedAtWallMs = Long.MAX_VALUE
     private var recordingStartedAtMs: Long = 0L
 
     private val _live = MutableStateFlow(LiveStats())
@@ -367,6 +370,7 @@ class MetricsEngine(
             // The sampler decides for itself what it can read. When Shizuku is gone it
             // still finds out which app is in front and says that the frame rate needs
             // a privileged shell, instead of the whole interface going quiet.
+            val daemonFps = if (enabled && !daemonSelfForeground) daemonLive?.let(::daemonFpsState) else null
             val fpsState = if (!enabled) {
                 fpsSampler.reset()
                 // The graphs of the dashboard belong to the running measurement.
@@ -377,8 +381,8 @@ class MetricsEngine(
                 null
             } else if (daemonSelfForeground) {
                 null
-            } else if (daemonLive != null) {
-                daemonFpsState(daemonLive)
+            } else if (daemonFps != null) {
+                daemonFps
             } else {
                 try {
                     // The budget is the sum of what the sources inside need, not
@@ -404,7 +408,7 @@ class MetricsEngine(
 
             // Basic mode keeps the sampler's own published state; daemon mode
             // writes its shell frame here so the pill and Monitor see it too.
-            _fps.value = if (daemonLive != null) {
+            _fps.value = if (!enabled || daemonSelfForeground || daemonFps != null) {
                 fpsState ?: FpsState()
             } else {
                 fpsSampler.state.value
@@ -444,6 +448,12 @@ class MetricsEngine(
 
             updateProtectedFlag()
 
+            daemonClient?.drainRecordingFrames()?.forEach { batch ->
+                if (enabled && batch.timestampMs >= recordingStartedAtWallMs &&
+                    batch.foregroundPackage != com.framescope.monitor.BuildConfig.APPLICATION_ID) {
+                    sessionLogger.addFrameIntervals(batch.frameIntervalsNs)
+                }
+            }
             if (fpsState != null && fpsState.valid && !fpsState.held) {
                 if (sessionLogger.isRecording) {
                     sessionLogger.onSample(fpsState, _system.value, settings.fpsThreshold.value)
@@ -920,7 +930,9 @@ class MetricsEngine(
         // the moment Record was pressed, not from a hot session earlier today.
         val atStart = _system.value.deviceTemperatureC()
         _system.value = _system.value.copy(tempPeakC = atStart, tempCooledC = 0f.takeIf { atStart != null })
+        recordingGeneration++
         _recording.value = true
+        recordingStartedAtWallMs = System.currentTimeMillis()
         recordingStartedAtMs = SystemClock.elapsedRealtime()
         _live.value = LiveStats()
     }

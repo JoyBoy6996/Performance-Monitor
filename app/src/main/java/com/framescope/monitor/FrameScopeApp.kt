@@ -92,9 +92,11 @@ class AppContainer(context: Context) {
                     port to token
                 } else null
                 if (key == connectedKey) return@collect
-                daemonClient.stop()
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    daemonClient.stop()
+                    if (key != null) daemonClient.start(port, token)
+                }
                 connectedKey = key
-                if (key != null) daemonClient.start(port, token)
             }
         }
 

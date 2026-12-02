@@ -38,6 +38,7 @@ object Backup {
      */
     suspend fun import(text: String, store: SessionStore, settings: AppSettings): Int {
         val payload = JSONObject(text)
+        val applySettings = payload.optJSONObject("settings")?.let(settings::prepareImport)
         val sessions = payload.optJSONArray("sessions")
         var restored = 0
         if (sessions != null) {
@@ -49,7 +50,7 @@ object Backup {
             store.importRecords(records).await()
             restored = records.size
         }
-        payload.optJSONObject("settings")?.let { settings.importAll(it) }
+        applySettings?.invoke()
         return restored
     }
 }

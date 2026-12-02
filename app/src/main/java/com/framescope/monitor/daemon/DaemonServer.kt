@@ -27,7 +27,8 @@ internal class DaemonServer(
 ) {
     private val running = AtomicBoolean(false)
     @Volatile private var server: ServerSocket? = null
-    @Volatile private var latestFrame: String? = null
+    private val subscribers = java.util.concurrent.atomic.AtomicInteger()
+    private val feeds = java.util.concurrent.ConcurrentHashMap.newKeySet<Client>()
     @Volatile private var collectorStatus = "starting"
     private val clients = Collections.newSetFromMap(
         java.util.concurrent.ConcurrentHashMap<Socket, Boolean>()
@@ -43,15 +44,21 @@ internal class DaemonServer(
             throw e
         }
         server = bound
-        latestFrame = null
         collectorStatus = "starting"
         thread(name = "qstats-collector", isDaemon = true) {
             while (running.get() && server === bound) {
+                if (subscribers.get() == 0) {
+                    collectorStatus = "idle"
+                    telemetry.close()
+                    Thread.sleep(intervalMs)
+                    continue
+                }
                 val started = System.nanoTime()
                 runCatching { telemetry.collect() }
                     .onSuccess {
                         if (server === bound) {
-                            latestFrame = DaemonProtocol.encode(it)
+                            val encoded = DaemonProtocol.encode(it)
+                            feeds.forEach { client -> client.offer(encoded) }
                             collectorStatus = "ready"
                         }
                     }
@@ -85,6 +92,12 @@ internal class DaemonServer(
 
     private inner class Client(private val socket: Socket) {
         private val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream()))
+        private val frames = java.util.concurrent.ArrayBlockingQueue<String>(64)
+
+        fun offer(frame: String) {
+            if (!frames.offer(frame)) runCatching { socket.close() }
+        }
+
         private val feedStarted = AtomicBoolean(false)
         @Volatile
         private var authenticated = false
@@ -101,14 +114,16 @@ internal class DaemonServer(
         /** No frame is written before the token has been accepted and OK sent. */
         private fun startFeed() {
             if (!feedStarted.compareAndSet(false, true)) return
+            feeds.add(this)
+            subscribers.incrementAndGet()
             thread(name = "qstats-daemon-feed", isDaemon = true) {
-                while (authenticated && running.get() && !socket.isClosed) {
-                    latestFrame?.let { send(it) }
-                    try {
-                        Thread.sleep(intervalMs)
-                    } catch (_: InterruptedException) {
-                        break
+                try {
+                    while (running.get() && !socket.isClosed) {
+                        frames.poll(1, java.util.concurrent.TimeUnit.SECONDS)?.let(::send)
                     }
+                } finally {
+                    feeds.remove(this)
+                    subscribers.decrementAndGet()
                 }
             }
         }

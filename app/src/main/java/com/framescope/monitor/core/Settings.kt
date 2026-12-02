@@ -155,7 +155,9 @@ class AppSettings(context: Context) {
     }
 
     /** Restores preferences produced by [exportAll] and refreshes the live values. */
-    fun importAll(json: JSONObject) {
+    fun importAll(json: JSONObject) = prepareImport(json).invoke()
+
+    internal fun prepareImport(json: JSONObject): () -> Unit {
         val editor = sp.edit()
         json.keys().forEach { key ->
             val pref = allPrefs().firstOrNull { it.key == key } ?: return@forEach
@@ -177,8 +179,10 @@ class AppSettings(context: Context) {
                 "s" -> editor.putString(key, entry.optString("v"))
             }
         }
-        editor.apply()
-        refresh()
+        return {
+            editor.apply()
+            refresh()
+        }
     }
 
     /** Re-reads every setting from disk, so a restored backup takes effect at once. */

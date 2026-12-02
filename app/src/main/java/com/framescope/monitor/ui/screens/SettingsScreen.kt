@@ -171,12 +171,28 @@ fun SettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val text = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                        val result = StringBuilder()
+                        val buffer = CharArray(8192)
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            require(result.length + count <= 32 * 1024 * 1024) { "Backup is too large" }
+                            result.append(buffer, 0, count)
+                        }
+                        result.toString()
+                    }
+                }
             }.getOrNull()
             if (text.isNullOrBlank()) {
                 backupMessage = "That file could not be read."
             } else {
-                val count = runCatching { Backup.import(text, container.store, settings) }
+                val count = runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        Backup.import(text, container.store, settings)
+                    }
+                }
                     .getOrElse { 0 }
                 backupMessage = if (count > 0) {
                     "Restored $count ${if (count == 1) "session" else "sessions"} and your settings."

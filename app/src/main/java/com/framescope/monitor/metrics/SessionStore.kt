@@ -171,7 +171,10 @@ class SessionStore(context: Context) {
     @Synchronized
     private fun load() {
         // Read from SQLite database with safety
-        val dbRecords = runCatching { dbHelper.getAllRecords() }.getOrDefault(emptyList())
+        val dbRecords = runCatching { dbHelper.getAllRecords() }.getOrElse {
+            android.util.Log.e("SessionStore", "Could not load session history", it)
+            return
+        }
         if (dbRecords.isNotEmpty()) {
             _sessions.value = dbRecords.take(MAX_RECORDS)
             return
@@ -213,9 +216,9 @@ class SessionStore(context: Context) {
 
     @Synchronized
     fun delete(id: String) {
-        _sessions.value = _sessions.value.filterNot { it.id == id }
         enqueueWrite {
-            runCatching { dbHelper.deleteRecord(id) }
+            dbHelper.deleteRecord(id)
+            _sessions.value = _sessions.value.filterNot { it.id == id }
             runCatching { File(dir, "$id.json").delete() }
         }
     }
@@ -225,19 +228,26 @@ class SessionStore(context: Context) {
     fun updateNote(id: String, note: String) {
         val current = _sessions.value.firstOrNull { it.id == id } ?: return
         val updated = current.copy(note = note.take(2_000))
-        _sessions.value = _sessions.value.map { if (it.id == id) updated else it }
         enqueueWrite {
-            runCatching { dbHelper.updateNote(id, updated.note) }
+            dbHelper.updateNote(id, updated.note)
+            _sessions.value = _sessions.value.map { if (it.id == id) it.copy(note = updated.note) else it }
             runCatching { File(dir, "$id.json").writeText(toJson(updated)) }
         }
     }
 
     @Synchronized
     fun importRecords(records: List<SessionRecord>): kotlinx.coroutines.Deferred<Unit> {
-        _sessions.value = (records + _sessions.value).distinctBy { it.id }.sortedByDescending { it.startedAt }.take(MAX_RECORDS)
         return enqueueWrite {
+            val database = dbHelper.writableDatabase
+            database.beginTransaction()
+            try {
+                records.forEach(dbHelper::insertRecord)
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+            _sessions.value = dbHelper.getAllRecords().take(MAX_RECORDS)
             records.forEach { record ->
-                dbHelper.insertRecord(record)
                 runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
             }
             runCatching { pruneRecords() }
@@ -246,9 +256,9 @@ class SessionStore(context: Context) {
 
     @Synchronized
     fun clear() {
-        _sessions.value = emptyList()
         enqueueWrite {
-            runCatching { dbHelper.clearAll() }
+            dbHelper.clearAll()
+            _sessions.value = emptyList()
             runCatching { dir.listFiles { f -> f.extension == "json" }?.forEach { it.delete() } }
         }
     }
@@ -358,7 +368,7 @@ class SessionStore(context: Context) {
         val o = JSONObject(text)
         return SessionRecord(
             frameIntervalsNs = o.optJSONArray("frameIntervalsNs").toLongList(),
-            id = o.getString("id"),
+            id = o.getString("id").also { require(it.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Invalid session ID" } },
             appPackage = o.optString("appPackage"),
             appLabel = o.optString("appLabel"),
             startedAt = o.optLong("startedAt"),

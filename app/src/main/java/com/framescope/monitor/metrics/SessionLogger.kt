@@ -309,11 +309,16 @@ class SessionLogger(private val store: SessionStore) {
     }
 
     @Synchronized
+    fun addFrameIntervals(intervals: List<Long>) {
+        if (isRecording) {
+            frameIntervalsNs.addAll(intervals.take((20_000 - frameIntervalsNs.size).coerceAtLeast(0)))
+        }
+    }
+
+    @Synchronized
     fun onSample(fpsState: FpsState, metrics: SystemMetrics, targetFps: Int) {
         if (!isRecording || !fpsState.valid || fpsState.held) return
 
-        // Bound raw frame storage to keep long sessions within the app memory budget.
-        frameIntervalsNs.addAll(fpsState.frameIntervalsNs.take((20_000 - frameIntervalsNs.size).coerceAtLeast(0)))
         val now = System.currentTimeMillis()
         val nowSec = now / 1000
 

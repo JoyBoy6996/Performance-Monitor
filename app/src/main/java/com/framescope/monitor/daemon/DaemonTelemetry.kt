@@ -287,7 +287,8 @@ internal class DaemonFpsCollector {
             // The latency dump is a rolling ring buffer. A frame is new only
             // when its present timestamp is strictly after the one we saw.
             val fresh = if (lastPresentNs == Long.MIN_VALUE) {
-                presents
+                lastPresentNs = presents.lastOrNull() ?: Long.MIN_VALUE
+                emptyList()
             } else {
                 presents.filter { it > lastPresentNs }
             }

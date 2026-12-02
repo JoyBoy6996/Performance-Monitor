@@ -37,6 +37,7 @@ class ScreenRecorderService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var mediaRecorder: MediaRecorder? = null
     private var recorderStarted = false
+    private var ownedRecording: Long? = null
     private var outputFile: File? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -175,7 +176,11 @@ class ScreenRecorderService : Service() {
 
             recorder.start()
             recorderStarted = true
-            (application as com.framescope.monitor.FrameScopeApp).container.engine.startRecording()
+            val engine = (application as com.framescope.monitor.FrameScopeApp).container.engine
+            if (!engine.recording.value) {
+                engine.startRecording()
+                ownedRecording = engine.recordingGeneration
+            }
         } catch (e: Exception) {
             android.util.Log.e(TAG, "Screen recording could not start", e)
             stopRecording()
@@ -187,7 +192,11 @@ class ScreenRecorderService : Service() {
     }
 
     private fun stopRecording() {
-        (application as com.framescope.monitor.FrameScopeApp).container.engine.stopRecording()
+        ownedRecording?.let { generation ->
+            ownedRecording = null
+            val engine = (application as com.framescope.monitor.FrameScopeApp).container.engine
+            if (engine.recordingGeneration == generation) engine.stopRecording()
+        }
         if (recorderStarted) {
             runCatching { mediaRecorder?.stop() }
                 .onFailure { android.util.Log.e(TAG, "Could not finalise the recording", it) }

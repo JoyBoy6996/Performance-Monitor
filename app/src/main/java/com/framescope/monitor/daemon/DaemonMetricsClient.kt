@@ -22,6 +22,12 @@ class DaemonMetricsClient {
     private val _frame = MutableStateFlow<DaemonFrame?>(null)
     val frame: StateFlow<DaemonFrame?> = _frame.asStateFlow()
 
+    private val recordingFrames = ArrayDeque<DaemonFrame>()
+
+    fun drainRecordingFrames(): List<DaemonFrame> = synchronized(recordingFrames) {
+        recordingFrames.toList().also { recordingFrames.clear() }
+    }
+
     private var running = AtomicBoolean(false)
     @Volatile private var activeSocket: Socket? = null
     private var worker: Thread? = null
@@ -61,7 +67,15 @@ class DaemonMetricsClient {
                     _connected.value = true
                     while (running.get()) {
                         val line = reader.readLine() ?: break
-                        DaemonProtocol.decode(line)?.let { _frame.value = it }
+                        DaemonProtocol.decode(line)?.let {
+                            _frame.value = it
+                            if (it.frameIntervalsNs.isNotEmpty() && it.sampleAgeMs == 0L) {
+                                synchronized(recordingFrames) {
+                                    if (recordingFrames.size == 64) recordingFrames.removeFirst()
+                                    recordingFrames.addLast(it)
+                                }
+                            }
+                        }
                     }
                 } catch (_: Exception) {
                     // A daemon that vanishes mid-frame must not kill this thread.
@@ -85,6 +99,7 @@ class DaemonMetricsClient {
         worker?.interrupt()
         worker?.join(4_000L)
         _frame.value = null
+        drainRecordingFrames()
         worker = null
     }
 

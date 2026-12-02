@@ -135,6 +135,7 @@ class DaemonBootstrap(
                 try {
                     verifyDaemon(port, token)
                 } catch (failure: Exception) {
+                    retireDaemon(port, token)
                     val log = runCatching {
                         hub.execShizukuSetup("tail -c 3000 /data/local/tmp/qstats_daemon_$port.log").let { it.out + "\n" + it.err }
                     }.getOrDefault("").replace(token, "[redacted]").trim()
@@ -207,7 +208,12 @@ class DaemonBootstrap(
                 val token = DaemonLaunch.newToken()
                 val daemonPort = availableDaemonPort()
                 session.shell(DaemonLaunch.command(daemonPort, token))
-                verifyDaemon(daemonPort, token)
+                try {
+                    verifyDaemon(daemonPort, token)
+                } catch (failure: Exception) {
+                    retireDaemon(daemonPort, token)
+                    throw failure
+                }
                 retireDaemon(previousPort, previousToken)
                 settings.daemonPort.value = daemonPort
                 settings.daemonToken.value = token

@@ -22,11 +22,10 @@ class DaemonMetricsClient {
     private val _frame = MutableStateFlow<DaemonFrame?>(null)
     val frame: StateFlow<DaemonFrame?> = _frame.asStateFlow()
 
-    private val recordingFrames = ArrayDeque<DaemonFrame>()
+    private val recordingFrames = RecordingFrameQueue()
 
-    fun drainRecordingFrames(): List<DaemonFrame> = synchronized(recordingFrames) {
-        recordingFrames.toList().also { recordingFrames.clear() }
-    }
+    internal fun beginRecordingFrames() = recordingFrames.begin()
+    internal fun drainRecordingFrames(final: Boolean = false) = recordingFrames.drain(final)
 
     private var running = AtomicBoolean(false)
     @Volatile private var activeSocket: Socket? = null
@@ -64,17 +63,12 @@ class DaemonMetricsClient {
                         sleep()
                         continue
                     }
+                    _frame.value = null
                     _connected.value = true
                     while (running.get()) {
                         val line = reader.readLine() ?: break
                         DaemonProtocol.decode(line)?.let {
-                            _frame.value = it
-                            if (it.frameIntervalsNs.isNotEmpty() && it.sampleAgeMs == 0L) {
-                                synchronized(recordingFrames) {
-                                    if (recordingFrames.size == 64) recordingFrames.removeFirst()
-                                    recordingFrames.addLast(it)
-                                }
-                            }
+                            if (recordingFrames.accept(it)) _frame.value = it
                         }
                     }
                 } catch (_: Exception) {
@@ -82,6 +76,7 @@ class DaemonMetricsClient {
                     // The next pass reconnects from the saved token.
                     _connected.value = false
                 } finally {
+                    recordingFrames.disconnected()
                     _connected.value = false
                     runCatching { socket.close() }
                 }
@@ -99,7 +94,7 @@ class DaemonMetricsClient {
         worker?.interrupt()
         worker?.join(4_000L)
         _frame.value = null
-        drainRecordingFrames()
+        recordingFrames.disconnected()
         worker = null
     }
 

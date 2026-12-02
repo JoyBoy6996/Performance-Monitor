@@ -20,6 +20,12 @@ internal object DaemonProtocol {
 
     fun encode(frame: DaemonFrame): String = JSONObject().apply {
         put("intervals_ns", JSONArray(frame.frameIntervalsNs))
+        put("producer", frame.producerId)
+        put("sequence", frame.sequence)
+        put("epoch", frame.epoch)
+        put("layer", frame.layer)
+        put("present_end_ns", frame.presentationEndNs)
+        put("elapsed_ms", frame.capturedElapsedMs)
         put("t", frame.timestampMs)
         put("pkg", frame.foregroundPackage)
         putFloat("fps", frame.fps)
@@ -48,6 +54,12 @@ internal object DaemonProtocol {
                     values.optLong(it).takeIf { value -> value > 0 && value < Long.MAX_VALUE }
                 }
             }.orEmpty(),
+            producerId = obj.optString("producer", "").takeIf { it.isNotBlank() },
+            sequence = obj.optLong("sequence"),
+            epoch = obj.optLong("epoch"),
+            layer = obj.optString("layer", "").takeIf { it.isNotBlank() },
+            presentationEndNs = obj.optLong("present_end_ns"),
+            capturedElapsedMs = if (obj.isNull("elapsed_ms")) null else obj.optLong("elapsed_ms", -1),
             timestampMs = obj.optLong("t", 0L),
             foregroundPackage = obj.optString("pkg").takeIf { it.isNotBlank() },
             fps = obj.optFloat("fps"),

@@ -22,7 +22,13 @@ data class DaemonFrame(
     val batteryPowerW: Float? = null,
     val ramPercent: Int? = null,
     val topThreads: List<DaemonThread> = emptyList(),
-    val frameIntervalsNs: List<Long> = emptyList()
+    val frameIntervalsNs: List<Long> = emptyList(),
+    val producerId: String? = null,
+    val sequence: Long = 0,
+    val epoch: Long = 0,
+    val layer: String? = null,
+    val presentationEndNs: Long = 0,
+    val capturedElapsedMs: Long? = null
 )
 
 /** A real thread of the app in front, as reported by the shell. */

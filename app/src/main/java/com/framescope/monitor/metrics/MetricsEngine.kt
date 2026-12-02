@@ -168,7 +168,7 @@ class MetricsEngine(
     /** When the current run was started, on the elapsed clock. */
     internal var recordingGeneration = 0L
         private set
-    private var recordingStartedAtWallMs = Long.MAX_VALUE
+    private var recordingStartedAtPresentationNs = Long.MAX_VALUE
     private var recordingStartedAtMs: Long = 0L
 
     private val _live = MutableStateFlow(LiveStats())
@@ -323,9 +323,10 @@ class MetricsEngine(
     private var lastDaemonFrameTimestamp: Long? = null
 
     private fun daemonFpsState(frame: DaemonFrame): FpsState? {
+        if (frame.foregroundPackage.isNullOrBlank()) return null
         val fps = frame.fps?.takeIf { it.isFinite() && it > 0f } ?: return null
         val frameTime = frame.frameTimeMs?.takeIf { it.isFinite() && it > 0f } ?: (1_000f / fps)
-        val age = (System.currentTimeMillis() - frame.timestampMs).coerceAtLeast(0L)
+        val age = daemonFrameAgeMs(frame) ?: return null
         val repeated = lastDaemonFrameTimestamp == frame.timestampMs
         lastDaemonFrameTimestamp = frame.timestampMs
         return FpsState(
@@ -333,16 +334,23 @@ class MetricsEngine(
             held = repeated || frame.sampleAgeMs > 0L,
             frameIntervalsNs = frame.frameIntervalsNs,
             frameTimeMs = frameTime,
-            source = "UID 2000 shell daemon",
-            surface = "UID 2000 shell daemon",
+            source = if (frame.producerId != null && frame.layer != null) "SurfaceFlinger presented (daemon)" else "Daemon FPS estimate",
+            surface = frame.layer,
             valid = true,
             availability = MetricAvailability.AVAILABLE,
             measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos(),
             sampleAgeMs = age + frame.sampleAgeMs,
-            measurementWindowMs = 400L,
+            measurementWindowMs = frame.frameIntervalsNs.sum() / 1_000_000L,
             sourceKind = FpsSourceKind.SURFACE_FLAINGER_LATENCY,
             appPackage = frame.foregroundPackage
         )
+    }
+
+    private fun daemonFrameAgeMs(frame: DaemonFrame): Long? {
+        val age = frame.capturedElapsedMs?.let { SystemClock.elapsedRealtime() - it }
+            ?: (System.currentTimeMillis() - frame.timestampMs)
+        if (age !in 0..FPS_SAMPLE_STALE_MS || frame.sampleAgeMs !in 0..FPS_SAMPLE_STALE_MS) return null
+        return age
     }
 
     /**
@@ -360,7 +368,7 @@ class MetricsEngine(
             // than the shared freshness window is not a live reading, so the
             // fixed Basic sampler takes over instead of showing a stale number.
             val daemonLive = daemonClient?.takeIf { it.connected.value }?.frame?.value
-                ?.takeIf { (System.currentTimeMillis() - it.timestampMs).coerceAtLeast(0L) + it.sampleAgeMs <= FPS_SAMPLE_STALE_MS }
+                ?.takeIf { frame -> daemonFrameAgeMs(frame)?.let { it + frame.sampleAgeMs <= FPS_SAMPLE_STALE_MS } == true }
             daemonFrame = daemonLive
             // The daemon can still report Qstats' own window. That is standby,
             // not a game: the pill must clear the same way Basic mode does.
@@ -406,24 +414,10 @@ class MetricsEngine(
                 }
             }
 
-            // Basic mode keeps the sampler's own published state; daemon mode
-            // writes its shell frame here so the pill and Monitor see it too.
-            _fps.value = if (!enabled || daemonSelfForeground || daemonFps != null) {
-                fpsState ?: FpsState()
-            } else {
-                fpsSampler.state.value
-            }
-
-            if (daemonLive != null) {
-                val packageInFront = daemonLive.foregroundPackage
-                _foregroundApp.value = packageInFront ?: fpsSampler.foregroundApp
-                _screenForegroundApp.value = packageInFront ?: fpsSampler.detectedForegroundApp
-                _measuredLayer.value = "UID 2000 shell daemon"
-            } else {
-                _foregroundApp.value = fpsSampler.foregroundApp
-                _screenForegroundApp.value = fpsSampler.detectedForegroundApp
-                _measuredLayer.value = fpsSampler.measuredLayer
-            }
+            _fps.value = fpsState ?: FpsState()
+            _foregroundApp.value = fpsState?.appPackage ?: fpsSampler.foregroundApp
+            _screenForegroundApp.value = daemonLive?.foregroundPackage ?: fpsSampler.detectedForegroundApp
+            _measuredLayer.value = fpsState?.takeIf { it.valid }?.surface
 
             followAppIntoGame()
 
@@ -448,12 +442,7 @@ class MetricsEngine(
 
             updateProtectedFlag()
 
-            daemonClient?.drainRecordingFrames()?.forEach { batch ->
-                if (enabled && batch.timestampMs >= recordingStartedAtWallMs &&
-                    batch.foregroundPackage != com.framescope.monitor.BuildConfig.APPLICATION_ID) {
-                    sessionLogger.addFrameIntervals(batch.frameIntervalsNs)
-                }
-            }
+            drainRecordingFrames(enabled = enabled)
             if (fpsState != null && fpsState.valid && !fpsState.held) {
                 if (sessionLogger.isRecording) {
                     sessionLogger.onSample(fpsState, _system.value, settings.fpsThreshold.value)
@@ -867,6 +856,7 @@ class MetricsEngine(
         )
     }
 
+    @Synchronized
     fun startRecording() {
         if (_recording.value) return
         startMeasurement()
@@ -932,7 +922,8 @@ class MetricsEngine(
         _system.value = _system.value.copy(tempPeakC = atStart, tempCooledC = 0f.takeIf { atStart != null })
         recordingGeneration++
         _recording.value = true
-        recordingStartedAtWallMs = System.currentTimeMillis()
+        recordingStartedAtPresentationNs = System.nanoTime()
+        daemonClient?.beginRecordingFrames()
         recordingStartedAtMs = SystemClock.elapsedRealtime()
         _live.value = LiveStats()
     }
@@ -968,8 +959,25 @@ class MetricsEngine(
         sessionLogger.retarget(candidate, appLabel(candidate))
     }
 
+    @Synchronized
+    private fun drainRecordingFrames(final: Boolean = false, enabled: Boolean) {
+        if (!sessionLogger.isRecording) return
+        val cutoff = System.nanoTime()
+        val drain = daemonClient?.drainRecordingFrames(final) ?: return
+        sessionLogger.noteFrameLoss(drain.missing, drain.discontinuities)
+        if (!enabled) return
+        drain.frames.forEach { batch ->
+            if (!batch.foregroundPackage.isNullOrBlank() &&
+                batch.foregroundPackage != com.framescope.monitor.BuildConfig.APPLICATION_ID) {
+                sessionLogger.addFrameBatch(batch, recordingStartedAtPresentationNs, cutoff)
+            }
+        }
+    }
+
+    @Synchronized
     fun stopRecording(): SessionRecord? {
         if (!_recording.value) return null
+        drainRecordingFrames(final = true, enabled = settings.measurementEnabled.value)
         _recording.value = false
         val record = sessionLogger.stop(settings.fpsThreshold.value, sessionShellLogs())
         _live.value = LiveStats()

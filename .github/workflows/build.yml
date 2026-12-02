@@ -5,10 +5,16 @@ on:
   pull_request:
     branches: [ main, fix/fps-overlay, joyboy-fix ]
   workflow_dispatch:
+    inputs:
+      verify_baseline:
+        description: Verify the fixed Phase 1 application baseline
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.verify_baseline
     name: Build FrameScope APK
     runs-on: ubuntu-latest
     env:
@@ -69,3 +75,83 @@ jobs:
           if-no-files-found: ignore
       # A CI artifact is not a release. Publishing a debug APK and moving a
       # tag with force is left to a separate, signed release process.
+
+  baseline:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASELINE_SHA: 1d1af605f1db36a82889e51daa9a55b1a9709255
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BASELINE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify source and install official Android tools
+        shell: bash
+        run: |
+          mkdir -p baseline-results
+          exec > >(tee baseline-results/environment.log) 2>&1
+          git rev-parse HEAD | tee baseline-results/source-sha.txt
+          test "$(git rev-parse HEAD)" = "$BASELINE_SHA"
+          test "$(uname -m)" = x86_64
+          uname -sm
+          java -version
+          sh gradlew --version
+          sdkmanager="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -print -quit)"
+          test -x "$sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > baseline-results/sdk-licenses.log 2>&1
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-36" "build-tools;34.0.0" "build-tools;36.0.0" "platform-tools"
+          test -r "$ANDROID_HOME/platforms/android-36/android.jar"
+          for version in 34.0.0 36.0.0; do
+            test -x "$ANDROID_HOME/build-tools/$version/aidl"
+            test -x "$ANDROID_HOME/build-tools/$version/aapt2"
+          done
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --list_installed
+      - name: Execute and record baseline tasks
+        shell: bash
+        run: |
+          unset FRAME_SCOPE_KEYSTORE_FILE FRAME_SCOPE_KEYSTORE_PASSWORD FRAME_SCOPE_KEY_ALIAS FRAME_SCOPE_KEY_PASSWORD
+          printf 'task\texit_code\tduration_seconds\n' > baseline-results/tasks.tsv
+          failed=0
+          for task in testDebugUnitTest lintDebug assembleDebug assembleRelease; do
+            started=$SECONDS
+            code=0
+            sh gradlew --no-build-cache --console=plain --stacktrace ":app:$task" > "baseline-results/$task.log" 2>&1 || code=$?
+            printf '%s\t%s\t%s\n' "$task" "$code" "$((SECONDS - started))" | tee -a baseline-results/tasks.tsv
+            if (( code != 0 )); then failed=1; fi
+          done
+          find app/build/outputs/apk -type f -name '*.apk' -exec sha256sum {} + > baseline-results/apk-sha256.txt || true
+          cat baseline-results/apk-sha256.txt
+          exit "$failed"
+      - name: Upload baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: framescope-baseline-evidence
+          path: |
+            baseline-results/
+            app/build/test-results/testDebugUnitTest/**/*.xml
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.*
+            app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: framescope-baseline-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+      - name: Upload unsigned release APK
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: framescope-baseline-release-unsigned
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: ignore

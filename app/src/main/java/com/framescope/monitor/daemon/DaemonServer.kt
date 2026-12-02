@@ -22,7 +22,8 @@ internal class DaemonServer(
     private val port: Int,
     private val token: String,
     private val telemetry: TelemetrySource = DaemonTelemetry(),
-    private val intervalMs: Long = 400L
+    private val intervalMs: Long = 400L,
+    private val onStopRequested: () -> Unit = {}
 ) {
     private val running = AtomicBoolean(false)
     @Volatile private var server: ServerSocket? = null
@@ -152,6 +153,7 @@ internal class DaemonServer(
                     line == DaemonProtocol.STOP -> {
                         send(DaemonProtocol.OK)
                         stop()
+                        onStopRequested()
                     }
                     line == DaemonProtocol.PING -> send("PONG")
                 }

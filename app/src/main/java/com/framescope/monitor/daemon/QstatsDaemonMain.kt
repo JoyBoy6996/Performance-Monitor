@@ -18,13 +18,14 @@ object QstatsDaemonMain {
         val token = valueOf(args, "--token")?.takeIf { it.length >= 32 } ?: DaemonLaunch.newToken().also { generated ->
             runCatching { File("/data/local/tmp/qstats_daemon.token").writeText(generated) }
         }
-        val server = DaemonServer(port, token)
+        val stopped = CountDownLatch(1)
+        val server = DaemonServer(port, token, onStopRequested = { stopped.countDown() })
         Runtime.getRuntime().addShutdownHook(Thread { server.stop() })
         server.start()
         println("Qstats daemon active: uid=${Process.myUid()} port=$port")
         // app_process keeps running until the process is killed or STOP arrives.
         // A latch blocks without joining the current thread to itself.
-        CountDownLatch(1).await()
+        stopped.await()
     }
 
     private fun valueOf(args: Array<String>, key: String): String? {

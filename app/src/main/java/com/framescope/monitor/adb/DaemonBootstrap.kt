@@ -126,12 +126,9 @@ class DaemonBootstrap(
                     "Start Shizuku and grant Qstats access, then retry."
                 }
                 hub.tryGrantDumpPermission()
-                val port = settings.daemonPort.value.takeIf { it in 1024..65535 } ?: 27910
+                val previousPort = settings.daemonPort.value
                 val previous = settings.daemonToken.value
-                if (previous.length >= 32) {
-                    stopPreviousDaemon(port, previous)
-                    delay(250)
-                }
+                val port = availableDaemonPort()
                 val token = DaemonLaunch.newToken()
                 val result = hub.execShizukuSetup(DaemonLaunch.command(port, token, context.packageName, context.applicationInfo.sourceDir))
                 check(result.ok) { (result.err + "\n" + result.out).replace(token, "[redacted]").trim().ifBlank { "The helper could not launch." } }
@@ -143,6 +140,7 @@ class DaemonBootstrap(
                     }.getOrDefault("").replace(token, "[redacted]").trim()
                     error("Activation failed: ${failure.message}" + "\n" + log.ifBlank { "No startup log was available." })
                 }
+                retireDaemon(previousPort, previous)
                 settings.daemonPort.value = port
                 settings.daemonToken.value = token
                 settings.setupCompleted.value = true
@@ -168,7 +166,9 @@ class DaemonBootstrap(
                     writer.newLine()
                     writer.flush()
                     val reader = socket.getInputStream().bufferedReader()
-                    val health = org.json.JSONObject(reader.readLine().orEmpty())
+                    val response = reader.readLine() ?: error("Helper closed the connection")
+                    check(response != DaemonProtocol.ERROR) { "Helper rejected the health request" }
+                    val health = org.json.JSONObject(response)
                     check(health.optString("type") == "health" &&
                         health.optInt("version") == DaemonProtocol.VERSION &&
                         health.optInt("uid", -1) in setOf(0, 2000) &&
@@ -202,19 +202,13 @@ class DaemonBootstrap(
                     fail("ADB refused the connection. Pair again if this phone was reset.")
                     return@launch
                 }
-                // A second Start must not leave the old daemon holding the port
-                // with a token the app is about to forget. Stop it through its
-                // own authenticated command before launching the replacement.
                 val previousToken = settings.daemonToken.value
                 val previousPort = settings.daemonPort.value
-                if (previousToken.length >= 32 && previousPort in 1024..65535) {
-                    stopPreviousDaemon(previousPort, previousToken)
-                    delay(250L)
-                }
                 val token = DaemonLaunch.newToken()
-                val daemonPort = settings.daemonPort.value.takeIf { it in 1024..65535 } ?: 27910
+                val daemonPort = availableDaemonPort()
                 session.shell(DaemonLaunch.command(daemonPort, token))
                 verifyDaemon(daemonPort, token)
+                retireDaemon(previousPort, previousToken)
                 settings.daemonPort.value = daemonPort
                 settings.daemonToken.value = token
                 settings.setupCompleted.value = true
@@ -227,6 +221,13 @@ class DaemonBootstrap(
                 fail(e.message ?: "The daemon could not be started")
             }
         }
+    }
+
+    private fun availableDaemonPort(): Int =
+        java.net.ServerSocket(0, 1, InetAddress.getByName(AdbSession.LOOPBACK)).use { it.localPort }
+
+    private fun retireDaemon(port: Int, token: String) {
+        if (token.length >= 32 && port in 1024..65535) stopPreviousDaemon(port, token)
     }
 
     /** Asks a running daemon to STOP with its saved token, if it still answers. */

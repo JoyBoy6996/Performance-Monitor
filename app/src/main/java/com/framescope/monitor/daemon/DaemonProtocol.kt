@@ -10,6 +10,8 @@ import org.json.JSONObject
  * deliberately small so two to four samples a second cost almost nothing.
  */
 internal object DaemonProtocol {
+    const val HEALTH_AUTH_PREFIX = "HEALTH_AUTH "
+    const val VERSION = 2
     const val AUTH_PREFIX = "AUTH "
     const val OK = "OK"
     const val ERROR = "ERR"

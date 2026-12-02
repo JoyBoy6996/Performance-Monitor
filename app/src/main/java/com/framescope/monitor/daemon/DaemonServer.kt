@@ -101,6 +101,19 @@ internal class DaemonServer(
             while (running.get()) {
                 val line = runCatching { reader.readLine() }.getOrNull() ?: break
                 when {
+                    line.startsWith(DaemonProtocol.HEALTH_AUTH_PREFIX) -> {
+                        val offered = line.removePrefix(DaemonProtocol.HEALTH_AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
+                        if (MessageDigest.isEqual(token.toByteArray(StandardCharsets.UTF_8), offered)) {
+                            send(org.json.JSONObject().apply {
+                                put("type", "health")
+                                put("version", DaemonProtocol.VERSION)
+                                put("uid", android.os.Process.myUid())
+                                put("pid", android.os.Process.myPid())
+                                put("collector", "available")
+                            }.toString())
+                        } else send(DaemonProtocol.ERROR)
+                        break
+                    }
                     line.startsWith(DaemonProtocol.AUTH_PREFIX) -> {
                         val offered = line.removePrefix(DaemonProtocol.AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
                         val expected = token.toByteArray(StandardCharsets.UTF_8)

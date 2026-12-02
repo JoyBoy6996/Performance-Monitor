@@ -147,7 +147,7 @@ class DaemonBootstrap(
                 settings.daemonToken.value = token
                 settings.setupCompleted.value = true
                 _state.value = DaemonSetupState.ACTIVE
-                _message.value = "Independent helper verified. You can stop Shizuku. Reactivate after reboot or if the helper stops."
+                _message.value = "Independent helper connected. Check live FPS before stopping Shizuku. Reactivate after reboot or if the helper stops."
             } catch (e: Exception) {
                 fail(e.message ?: "Activation failed")
             } finally {
@@ -164,12 +164,15 @@ class DaemonBootstrap(
                     socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
                     socket.soTimeout = 15_000
                     val writer = socket.getOutputStream().bufferedWriter()
-                    writer.write(DaemonProtocol.AUTH_PREFIX + token)
+                    writer.write(DaemonProtocol.HEALTH_AUTH_PREFIX + token)
                     writer.newLine()
                     writer.flush()
                     val reader = socket.getInputStream().bufferedReader()
-                    check(reader.readLine() == DaemonProtocol.OK) { "Daemon authentication failed" }
-                    check(DaemonProtocol.decode(reader.readLine().orEmpty()) != null) { "Daemon returned no valid telemetry" }
+                    val health = org.json.JSONObject(reader.readLine().orEmpty())
+                    check(health.optString("type") == "health" &&
+                        health.optInt("version") == DaemonProtocol.VERSION &&
+                        health.optInt("uid", -1) in setOf(0, 2000) &&
+                        health.optInt("pid") > 0) { "Helper identity or protocol verification failed" }
                     true
                 }
             }.onFailure { lastFailure = it.message ?: it.javaClass.simpleName }.getOrDefault(false)

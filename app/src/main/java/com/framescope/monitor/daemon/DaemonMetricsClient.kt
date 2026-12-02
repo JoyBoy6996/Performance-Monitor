@@ -22,11 +22,15 @@ class DaemonMetricsClient {
     private val _frame = MutableStateFlow<DaemonFrame?>(null)
     val frame: StateFlow<DaemonFrame?> = _frame.asStateFlow()
 
-    private val running = AtomicBoolean(false)
+    private var running = AtomicBoolean(false)
+    @Volatile private var activeSocket: Socket? = null
     private var worker: Thread? = null
 
+    @Synchronized
     fun start(port: Int, token: String) {
-        if (!running.compareAndSet(false, true)) return
+        if (running.get()) return
+        val running = AtomicBoolean(true)
+        this.running = running
         worker = thread(name = "qstats-daemon-client", isDaemon = true) {
             while (running.get()) {
                 val socket = runCatching {
@@ -36,6 +40,11 @@ class DaemonMetricsClient {
                     _connected.value = false
                     sleep()
                     continue
+                }
+                activeSocket = socket
+                if (!running.get()) {
+                    socket.close()
+                    break
                 }
                 try {
                     val writer = socket.getOutputStream().bufferedWriter()
@@ -67,10 +76,15 @@ class DaemonMetricsClient {
         }
     }
 
+    @Synchronized
     fun stop() {
         running.set(false)
         _connected.value = false
+        runCatching { activeSocket?.close() }
+        activeSocket = null
         worker?.interrupt()
+        worker?.join(4_000L)
+        _frame.value = null
         worker = null
     }
 

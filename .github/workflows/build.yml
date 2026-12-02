@@ -10,6 +10,10 @@ on:
         description: Verify the fixed Phase 1 application baseline
         type: boolean
         default: false
+      source_sha:
+        description: Exact application commit to verify
+        type: string
+        default: 1d1af605f1db36a82889e51daa9a55b1a9709255
 permissions:
   contents: read
 jobs:
@@ -81,7 +85,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      BASELINE_SHA: 1d1af605f1db36a82889e51daa9a55b1a9709255
+      BASELINE_SHA: ${{ inputs.source_sha }}
     steps:
       - uses: actions/checkout@v5
         with:

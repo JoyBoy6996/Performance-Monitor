@@ -19,6 +19,7 @@ internal object DaemonProtocol {
     const val STOP = "STOP"
 
     fun encode(frame: DaemonFrame): String = JSONObject().apply {
+        put("intervals_ns", JSONArray(frame.frameIntervalsNs))
         put("t", frame.timestampMs)
         put("pkg", frame.foregroundPackage)
         putFloat("fps", frame.fps)
@@ -42,6 +43,11 @@ internal object DaemonProtocol {
     fun decode(line: String): DaemonFrame? = runCatching {
         val obj = JSONObject(line)
         DaemonFrame(
+            frameIntervalsNs = obj.optJSONArray("intervals_ns")?.let { values ->
+                (0 until minOf(values.length(), 1024)).mapNotNull {
+                    values.optLong(it).takeIf { value -> value > 0 && value < Long.MAX_VALUE }
+                }
+            }.orEmpty(),
             timestampMs = obj.optLong("t", 0L),
             foregroundPackage = obj.optString("pkg").takeIf { it.isNotBlank() },
             fps = obj.optFloat("fps"),

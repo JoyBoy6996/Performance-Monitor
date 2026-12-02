@@ -21,7 +21,8 @@ data class DaemonFrame(
     val thermalMaxC: Float? = null,
     val batteryPowerW: Float? = null,
     val ramPercent: Int? = null,
-    val topThreads: List<DaemonThread> = emptyList()
+    val topThreads: List<DaemonThread> = emptyList(),
+    val frameIntervalsNs: List<Long> = emptyList()
 )
 
 /** A real thread of the app in front, as reported by the shell. */

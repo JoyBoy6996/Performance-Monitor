@@ -141,6 +141,8 @@ class SessionLogger(private val store: SessionStore) {
     /** Real shell identity captured at the exact second Record was pressed. */
     private var initialShellLog: String = ""
 
+    private val frameIntervalsNs = ArrayList<Long>()
+
     private val samples = ArrayList<SessionSample>()
     private val secondBuckets = ArrayList<SecondBucket>()
 
@@ -218,6 +220,7 @@ class SessionLogger(private val store: SessionStore) {
         isRecording = true
 
         samples.clear()
+        frameIntervalsNs.clear()
         secondBuckets.clear()
 
         bucketFps.clear()
@@ -309,6 +312,8 @@ class SessionLogger(private val store: SessionStore) {
     fun onSample(fpsState: FpsState, metrics: SystemMetrics, targetFps: Int) {
         if (!isRecording || !fpsState.valid || fpsState.held) return
 
+        // Bound raw frame storage to keep long sessions within the app memory budget.
+        frameIntervalsNs.addAll(fpsState.frameIntervalsNs.take((500_000 - frameIntervalsNs.size).coerceAtLeast(0)))
         val now = System.currentTimeMillis()
         val nowSec = now / 1000
 
@@ -812,6 +817,7 @@ class SessionLogger(private val store: SessionStore) {
         val cycles = secondBuckets.firstNotNullOfOrNull { it.cycles }
 
         val record = SessionRecord(
+            frameIntervalsNs = frameIntervalsNs.toList(),
             id = currentSessionId,
             appPackage = currentPackage,
             appLabel = currentLabel.ifBlank { currentPackage.substringAfterLast('.') },

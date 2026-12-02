@@ -265,6 +265,7 @@ class SessionStore(context: Context) {
     }
 
     fun toJson(record: SessionRecord): String = JSONObject().apply {
+        put("frameIntervalsNs", JSONArray(record.frameIntervalsNs))
         put("id", record.id)
         put("appPackage", record.appPackage)
         put("appLabel", record.appLabel)
@@ -356,6 +357,7 @@ class SessionStore(context: Context) {
     private fun fromJson(text: String): SessionRecord {
         val o = JSONObject(text)
         return SessionRecord(
+            frameIntervalsNs = o.optJSONArray("frameIntervalsNs").toLongList(),
             id = o.getString("id"),
             appPackage = o.optString("appPackage"),
             appLabel = o.optString("appLabel"),
@@ -475,6 +477,7 @@ class SessionStore(context: Context) {
                     low5_percent REAL,
                     smoothness REAL,
                     segments TEXT,
+                    frame_intervals_ns TEXT,
                     total_frames INTEGER,
                     jank_frames INTEGER,
                     avg_frame_time_ms REAL,
@@ -551,6 +554,7 @@ class SessionStore(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 14) addColumnIfMissing(db, TABLE_RECORDS, "frame_intervals_ns", "TEXT")
             if (oldVersion < 13) addColumnIfMissing(db, TABLE_RECORDS, "segments", "TEXT")
             // Keep existing data on upgrade; do not drop tables.
             if (oldVersion < 12) {
@@ -743,6 +747,7 @@ class SessionStore(context: Context) {
                         put("averageFps", segment.averageFps.toDouble())
                     }
                 }).toString())
+                put("frame_intervals_ns", JSONArray(record.frameIntervalsNs).toString())
                 put("shell_logs", record.shellLogs)
                 put("note", record.note)
                 put("display_hz", record.displayHz.finiteOrNull())
@@ -816,6 +821,7 @@ class SessionStore(context: Context) {
                     val displayHzIdx = c.getColumnIndex("display_hz")
                     list.add(
                         SessionRecord(
+                            frameIntervalsNs = jsonToLongList(c.getString(c.getColumnIndexOrThrow("frame_intervals_ns"))),
                             id = c.getString(c.getColumnIndexOrThrow("id")),
                             segments = runCatching {
                                 JSONArray(c.getString(c.getColumnIndexOrThrow("segments"))).toSegments()
@@ -998,7 +1004,7 @@ class SessionStore(context: Context) {
 
         companion object {
             private const val DB_NAME = "framescope_sessions.db"
-            private const val DB_VERSION = 13
+            private const val DB_VERSION = 14
             private const val TABLE_RECORDS = "session_records"
             private const val TABLE_SAMPLES = "session_samples"
         }

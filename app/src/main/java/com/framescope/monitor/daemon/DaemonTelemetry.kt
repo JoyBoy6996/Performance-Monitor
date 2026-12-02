@@ -57,6 +57,7 @@ internal class DaemonTelemetry : TelemetrySource {
         return DaemonFrame(
             timestampMs = nowMs,
             foregroundPackage = pkg,
+            frameIntervalsNs = if (measured != null) fpsCollector.frameIntervalsNs else emptyList(),
             fps = fps?.first,
             frameTimeMs = fps?.second,
             sampleAgeMs = carriedAgeMs,
@@ -220,7 +221,11 @@ internal class DaemonFpsCollector {
     private var lastFrames = -1L
     private var lastFramesAtMs = 0L
 
+    var frameIntervalsNs: List<Long> = emptyList()
+        private set
+
     fun sample(pkg: String?): Pair<Float, Float>? {
+        frameIntervalsNs = emptyList()
         if (pkg.isNullOrBlank()) return null
         if (pkg != packageName) {
             packageName = pkg
@@ -259,6 +264,7 @@ internal class DaemonFpsCollector {
             if (fresh.size >= MIN_PRESENTS) {
                 val stats = computeFrameStats(fresh.zipWithNext { a, b -> b - a })
                 if (stats != null && stats.fps in 1f..500f) {
+                    frameIntervalsNs = fresh.zipWithNext { a, b -> b - a }
                     lastPresentNs = fresh.last()
                     idleTicks = 0
                     return stats.fps to (1000f / stats.fps)

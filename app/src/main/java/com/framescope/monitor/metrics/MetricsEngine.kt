@@ -328,6 +328,7 @@ class MetricsEngine(
         return FpsState(
             fps = fps,
             held = repeated || frame.sampleAgeMs > 0L,
+            frameIntervalsNs = frame.frameIntervalsNs,
             frameTimeMs = frameTime,
             source = "UID 2000 shell daemon",
             surface = "UID 2000 shell daemon",

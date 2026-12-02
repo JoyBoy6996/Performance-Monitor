@@ -52,7 +52,8 @@ data class FpsState(
     val detectedCapFps: Int? = null,
     /** Why the cap changed: "heat" when thermal mitigation was active, else "measured". */
     val capCause: String? = null,
-    val held: Boolean = false
+    val held: Boolean = false,
+    val frameIntervalsNs: List<Long> = emptyList()
 )
 
 /** The provider a frame rate reading came from. */
@@ -396,7 +397,8 @@ data class SessionRecord(
      * The panel's refresh rate during the run, in Hz, kept apart from the game's
      * frame rate. Null when no source could report it; never a guessed number.
      */
-    val displayHz: Float? = null
+    val displayHz: Float? = null,
+    val frameIntervalsNs: List<Long> = emptyList()
 )
 
 /** Device facts stored with a run so an old session still shows the right test setup. */

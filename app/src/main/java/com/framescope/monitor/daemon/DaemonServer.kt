@@ -83,7 +83,9 @@ internal class DaemonServer(
             if (!feedStarted.compareAndSet(false, true)) return
             thread(name = "qstats-daemon-feed", isDaemon = true) {
                 while (authenticated && running.get() && !socket.isClosed) {
-                    send(DaemonProtocol.encode(telemetry.collect()))
+                    runCatching { telemetry.collect() }
+                        .onSuccess { send(DaemonProtocol.encode(it)) }
+                        .onFailure { System.err.println("Telemetry collection failed: ${it.stackTraceToString()}") }
                     try {
                         Thread.sleep(intervalMs)
                     } catch (_: InterruptedException) {

@@ -197,12 +197,7 @@ internal class DaemonTelemetry : TelemetrySource {
 
     private fun File.readTextOrNull(): String? = runCatching { readText() }.getOrNull()
 
-    private fun shell(vararg command: String): String = runCatching {
-        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-        val text = process.inputStream.bufferedReader().use { it.readText() }
-        if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
-        text
-    }.getOrDefault("")
+    private fun shell(vararg command: String): String = boundedDaemonCommand(*command)
 
     companion object {
         private val PACKAGE_RE = Regex("""(?:[A-Za-z0-9_]+\.)+[A-Za-z0-9_]+(?=/)""")
@@ -306,15 +301,47 @@ internal class DaemonFpsCollector {
         return fps.takeIf { it in 20f..500f }?.let { it to (1000f / it) }
     }
 
-    private fun shell(vararg command: String): String = runCatching {
-        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-        val text = process.inputStream.bufferedReader().use { it.readText() }
-        if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
-        text
-    }.getOrDefault("")
+    private fun shell(vararg command: String): String = boundedDaemonCommand(*command)
 
     companion object {
         private const val MIN_PRESENTS = 8
         private val FRAMES_RE = Regex("""totalFrames\s*=\s*(\d+)""")
     }
 }
+
+
+/** Drain output concurrently so a full pipe cannot bypass the process timeout. */
+internal fun boundedDaemonCommand(vararg command: String): String = runCatching {
+    val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+    val output = StringBuilder()
+    val reader = Thread {
+        runCatching {
+            process.inputStream.bufferedReader().use { stream ->
+                val buffer = CharArray(4096)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    synchronized(output) {
+                        if (output.length < 262144) {
+                            output.append(buffer, 0, minOf(count, 262144 - output.length))
+                        }
+                    }
+                }
+            }
+        }
+    }.apply { isDaemon = true; start() }
+    try {
+        if (!process.waitFor(2, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            ""
+        } else {
+            reader.join(500)
+            synchronized(output) { output.toString() }
+        }
+    } finally {
+        process.destroyForcibly()
+        runCatching { process.inputStream.close() }
+        runCatching { process.outputStream.close() }
+        runCatching { process.errorStream.close() }
+    }
+}.getOrDefault("")

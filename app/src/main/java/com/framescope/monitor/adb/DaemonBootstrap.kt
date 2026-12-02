@@ -135,7 +135,15 @@ class DaemonBootstrap(
                 val token = DaemonLaunch.newToken()
                 val result = hub.execShizukuSetup(DaemonLaunch.command(port, token, context.packageName))
                 check(result.ok) { result.err.ifBlank { "The helper could not launch." } }
-                verifyDaemon(port, token)
+                try {
+                    verifyDaemon(port, token)
+                } catch (error: Exception) {
+                    val log = runCatching {
+                        hub.execShizukuSetup("tail -c 3000 /data/local/tmp/qstats_daemon.log").out
+                    }.getOrDefault("").replace(token, "[redacted]").trim()
+                    error("Activation failed: ${error.message}
+${log.ifBlank { "No startup log was available." }}")
+                }
                 settings.daemonPort.value = port
                 settings.daemonToken.value = token
                 settings.setupCompleted.value = true
@@ -150,11 +158,11 @@ class DaemonBootstrap(
     }
 
     private suspend fun verifyDaemon(port: Int, token: String) {
-        repeat(12) {
+        repeat(3) {
             val ready = runCatching {
                 Socket().use { socket ->
                     socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
-                    socket.soTimeout = 3_000
+                    socket.soTimeout = 15_000
                     val writer = socket.getOutputStream().bufferedWriter()
                     writer.write(DaemonProtocol.AUTH_PREFIX + token)
                     writer.newLine()

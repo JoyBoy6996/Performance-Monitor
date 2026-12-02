@@ -13,6 +13,12 @@ class DaemonProtocolTest {
     @Test
     fun `a full frame survives the round trip`() {
         val frame = DaemonFrame(
+            producerId = "instance",
+            sequence = 2L,
+            epoch = 3L,
+            layer = "Game surface",
+            presentationEndNs = 2_000_000_000L,
+            capturedElapsedMs = 2_000L,
             frameIntervalsNs = listOf(8_333_333L, 16_666_667L, 500_000_000L),
             timestampMs = 1_700_000_000_000L,
             foregroundPackage = "com.pubg.imobile",

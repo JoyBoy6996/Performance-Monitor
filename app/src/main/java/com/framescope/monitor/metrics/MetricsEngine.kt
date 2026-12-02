@@ -4,6 +4,7 @@ import android.content.Context
 import com.framescope.monitor.core.AppSettings
 import com.framescope.monitor.core.CpuGroupMetric
 import com.framescope.monitor.core.CrashLog
+import com.framescope.monitor.daemon.measurementAgeMs
 import com.framescope.monitor.daemon.DaemonFrame
 import com.framescope.monitor.daemon.DaemonMetricsClient
 import android.os.SystemClock
@@ -327,6 +328,7 @@ class MetricsEngine(
         val fps = frame.fps?.takeIf { it.isFinite() && it > 0f } ?: return null
         val frameTime = frame.frameTimeMs?.takeIf { it.isFinite() && it > 0f } ?: (1_000f / fps)
         val age = daemonFrameAgeMs(frame) ?: return null
+        if (frame.measurementAgeMs(age, System.nanoTime()) > FPS_SAMPLE_STALE_MS) return null
         val repeated = lastDaemonFrameTimestamp == frame.timestampMs
         lastDaemonFrameTimestamp = frame.timestampMs
         return FpsState(
@@ -339,7 +341,7 @@ class MetricsEngine(
             valid = true,
             availability = MetricAvailability.AVAILABLE,
             measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos(),
-            sampleAgeMs = age + frame.sampleAgeMs,
+            sampleAgeMs = frame.measurementAgeMs(age, System.nanoTime()),
             measurementWindowMs = frame.frameIntervalsNs.sum() / 1_000_000L,
             sourceKind = FpsSourceKind.SURFACE_FLAINGER_LATENCY,
             appPackage = frame.foregroundPackage
@@ -921,9 +923,9 @@ class MetricsEngine(
         val atStart = _system.value.deviceTemperatureC()
         _system.value = _system.value.copy(tempPeakC = atStart, tempCooledC = 0f.takeIf { atStart != null })
         recordingGeneration++
-        _recording.value = true
         recordingStartedAtPresentationNs = System.nanoTime()
         daemonClient?.beginRecordingFrames()
+        _recording.value = true
         recordingStartedAtMs = SystemClock.elapsedRealtime()
         _live.value = LiveStats()
     }
@@ -978,6 +980,7 @@ class MetricsEngine(
     fun stopRecording(): SessionRecord? {
         if (!_recording.value) return null
         drainRecordingFrames(final = true, enabled = settings.measurementEnabled.value)
+        sessionLogger.finishFrameCoverage((System.nanoTime() - recordingStartedAtPresentationNs).coerceAtLeast(0))
         _recording.value = false
         val record = sessionLogger.stop(settings.fpsThreshold.value, sessionShellLogs())
         _live.value = LiveStats()

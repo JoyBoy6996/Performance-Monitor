@@ -86,6 +86,21 @@ fun SessionDetailScreen(
                 }
             }
         ) {
+            session.frameCoverage?.let { coverage ->
+                item {
+                    val percent = if (coverage.recordingNs > 0) {
+                        (100.0 * coverage.coveredNs / coverage.recordingNs).toInt().coerceIn(0, 100)
+                    } else 0
+                    Text(buildString {
+                        append("Presented frame coverage $percent%")
+                        if (coverage.rawTruncated) append(" · Raw intervals truncated")
+                        if (coverage.missingBatches > 0) append(" · ${coverage.missingBatches} batches lost")
+                        if (coverage.discontinuities > 0) append(" · ${coverage.discontinuities} discontinuities")
+                        append("\n1% frame low ")
+                        append(coverage.frameLow1Fps?.let { "%.1f fps".format(it) } ?: "unavailable")
+                    })
+                }
+            }
             item {
                 SceneSessionCards(
                     session = session,

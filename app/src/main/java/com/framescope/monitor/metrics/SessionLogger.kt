@@ -141,7 +141,8 @@ class SessionLogger(private val store: SessionStore) {
     /** Real shell identity captured at the exact second Record was pressed. */
     private var initialShellLog: String = ""
 
-    private val frameIntervalsNs = ArrayList<Long>()
+    private var frameCoverage = FrameCoverageTracker()
+    private var frameRecordingNs = 0L
 
     private val samples = ArrayList<SessionSample>()
     private val secondBuckets = ArrayList<SecondBucket>()
@@ -220,7 +221,8 @@ class SessionLogger(private val store: SessionStore) {
         isRecording = true
 
         samples.clear()
-        frameIntervalsNs.clear()
+        frameCoverage = FrameCoverageTracker()
+        frameRecordingNs = 0L
         secondBuckets.clear()
 
         bucketFps.clear()
@@ -309,10 +311,18 @@ class SessionLogger(private val store: SessionStore) {
     }
 
     @Synchronized
-    fun addFrameIntervals(intervals: List<Long>) {
-        if (isRecording) {
-            frameIntervalsNs.addAll(intervals.take((20_000 - frameIntervalsNs.size).coerceAtLeast(0)))
-        }
+    internal fun addFrameBatch(batch: com.framescope.monitor.daemon.DaemonFrame, startNs: Long, cutoffNs: Long) {
+        if (isRecording) frameCoverage.append(batch, startNs, cutoffNs)
+    }
+
+    @Synchronized
+    internal fun noteFrameLoss(missing: Long, discontinuities: Int) {
+        frameCoverage.noteLoss(missing, discontinuities)
+    }
+
+    @Synchronized
+    internal fun finishFrameCoverage(durationNs: Long) {
+        frameRecordingNs = durationNs
     }
 
     @Synchronized
@@ -822,7 +832,8 @@ class SessionLogger(private val store: SessionStore) {
         val cycles = secondBuckets.firstNotNullOfOrNull { it.cycles }
 
         val record = SessionRecord(
-            frameIntervalsNs = frameIntervalsNs.toList(),
+            frameIntervalsNs = frameCoverage.intervals.toList(),
+            frameCoverage = frameCoverage.snapshot(frameRecordingNs),
             id = currentSessionId,
             appPackage = currentPackage,
             appLabel = currentLabel.ifBlank { currentPackage.substringAfterLast('.') },

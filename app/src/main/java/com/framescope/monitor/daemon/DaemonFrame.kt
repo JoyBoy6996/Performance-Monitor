@@ -36,3 +36,10 @@ data class DaemonThread(
     val name: String,
     val percent: Float
 )
+
+
+internal fun DaemonFrame.measurementAgeMs(transportAgeMs: Long, nowPresentationNs: Long): Long =
+    if (presentationEndNs > 0) {
+        if (presentationEndNs > nowPresentationNs) Long.MAX_VALUE
+        else (nowPresentationNs - presentationEndNs) / 1_000_000L
+    } else transportAgeMs + sampleAgeMs

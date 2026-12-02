@@ -472,17 +472,6 @@ class FpsSampler(
             )
         }
 
-        // Scene-style immediate reading: the active-layer `--latency` dump already
-        // carries the last presents, so the pill can show a real FPS on the very
-        // first poll instead of waiting for a counter baseline. Qstats' own window
-        // is never measured: its frames belong to the app, not to the game.
-        val fromActiveLatency = sampleFromActiveLatency(
-            pkg = pkg,
-            nowUptime = nowUptime,
-            allowActiveLayer = detected != ownPackage && pkg != ownPackage
-        )
-        if (fromActiveLatency != null) return fromActiveLatency
-
         // TimeStats prints nothing until it is switched on. Do this before the
         // game-layer check below: that check reads the same dump, and a first
         // poll that saw an empty dump cached "not a game" for ten seconds.

@@ -22,7 +22,13 @@ data class DaemonFrame(
     val batteryPowerW: Float? = null,
     val ramPercent: Int? = null,
     val topThreads: List<DaemonThread> = emptyList(),
-    val frameIntervalsNs: List<Long> = emptyList()
+    val frameIntervalsNs: List<Long> = emptyList(),
+    val producerId: String? = null,
+    val sequence: Long = 0,
+    val epoch: Long = 0,
+    val layer: String? = null,
+    val presentationEndNs: Long = 0,
+    val capturedElapsedMs: Long? = null
 )
 
 /** A real thread of the app in front, as reported by the shell. */
@@ -30,3 +36,10 @@ data class DaemonThread(
     val name: String,
     val percent: Float
 )
+
+
+internal fun DaemonFrame.measurementAgeMs(transportAgeMs: Long, nowPresentationNs: Long): Long =
+    if (presentationEndNs > 0) {
+        if (presentationEndNs > nowPresentationNs) Long.MAX_VALUE
+        else (nowPresentationNs - presentationEndNs) / 1_000_000L
+    } else transportAgeMs + sampleAgeMs

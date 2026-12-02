@@ -276,6 +276,7 @@ class SessionStore(context: Context) {
 
     fun toJson(record: SessionRecord): String = JSONObject().apply {
         put("frameIntervalsNs", JSONArray(record.frameIntervalsNs))
+        record.frameCoverage?.let { put("frameCoverage", it.toJson()) }
         put("id", record.id)
         put("appPackage", record.appPackage)
         put("appLabel", record.appLabel)
@@ -367,6 +368,7 @@ class SessionStore(context: Context) {
     private fun fromJson(text: String): SessionRecord {
         val o = JSONObject(text)
         return SessionRecord(
+            frameCoverage = o.optJSONObject("frameCoverage")?.toFrameCoverage(),
             frameIntervalsNs = o.optJSONArray("frameIntervalsNs").toLongList(),
             id = o.getString("id").also { require(it.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Invalid session ID" } },
             appPackage = o.optString("appPackage"),
@@ -488,6 +490,7 @@ class SessionStore(context: Context) {
                     smoothness REAL,
                     segments TEXT,
                     frame_intervals_ns TEXT,
+                    frame_coverage TEXT,
                     total_frames INTEGER,
                     jank_frames INTEGER,
                     avg_frame_time_ms REAL,
@@ -564,6 +567,7 @@ class SessionStore(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 15) addColumnIfMissing(db, TABLE_RECORDS, "frame_coverage", "TEXT")
             if (oldVersion < 14) addColumnIfMissing(db, TABLE_RECORDS, "frame_intervals_ns", "TEXT")
             if (oldVersion < 13) addColumnIfMissing(db, TABLE_RECORDS, "segments", "TEXT")
             // Keep existing data on upgrade; do not drop tables.
@@ -757,6 +761,7 @@ class SessionStore(context: Context) {
                         put("averageFps", segment.averageFps.toDouble())
                     }
                 }).toString())
+                put("frame_coverage", record.frameCoverage?.toJson()?.toString())
                 put("frame_intervals_ns", JSONArray(record.frameIntervalsNs).toString())
                 put("shell_logs", record.shellLogs)
                 put("note", record.note)
@@ -831,6 +836,9 @@ class SessionStore(context: Context) {
                     val displayHzIdx = c.getColumnIndex("display_hz")
                     list.add(
                         SessionRecord(
+                            frameCoverage = c.getString(c.getColumnIndexOrThrow("frame_coverage"))?.let {
+                                runCatching { JSONObject(it).toFrameCoverage() }.getOrNull()
+                            },
                             frameIntervalsNs = jsonToLongList(c.getString(c.getColumnIndexOrThrow("frame_intervals_ns"))),
                             id = c.getString(c.getColumnIndexOrThrow("id")),
                             segments = runCatching {
@@ -1014,7 +1022,7 @@ class SessionStore(context: Context) {
 
         companion object {
             private const val DB_NAME = "framescope_sessions.db"
-            private const val DB_VERSION = 14
+            private const val DB_VERSION = 15
             private const val TABLE_RECORDS = "session_records"
             private const val TABLE_SAMPLES = "session_samples"
         }
@@ -1024,3 +1032,20 @@ class SessionStore(context: Context) {
         const val MAX_RECORDS = 100
     }
 }
+
+
+private fun com.framescope.monitor.core.FrameCoverage.toJson() = JSONObject().apply {
+    put("batches", batches)
+    put("missingBatches", missingBatches)
+    put("discontinuities", discontinuities)
+    put("coveredNs", coveredNs)
+    put("recordingNs", recordingNs)
+    put("rawTruncated", rawTruncated)
+    frameLow1Fps?.let { put("frameLow1Fps", it.toDouble()) }
+}
+
+private fun JSONObject.toFrameCoverage() = com.framescope.monitor.core.FrameCoverage(
+    optLong("batches"), optLong("missingBatches"), optInt("discontinuities"),
+    optLong("coveredNs"), optLong("recordingNs"), optBoolean("rawTruncated"),
+    optDouble("frameLow1Fps").toFloat().takeIf { it.isFinite() && it > 0f }
+)

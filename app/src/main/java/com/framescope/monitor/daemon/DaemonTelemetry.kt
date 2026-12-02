@@ -67,8 +67,9 @@ internal class DaemonTelemetry : TelemetrySource {
         startHardware()
         val pkg = foregroundPackage()
         hardwarePackage = pkg
-        val nowMs = System.currentTimeMillis()
         val measured = fpsCollector.sample(pkg)
+        val nowMs = System.currentTimeMillis()
+        val elapsedMs = SystemClock.elapsedRealtime()
         var carriedAgeMs = 0L
         val fps = if (measured != null) {
             readingHold.publish(
@@ -79,14 +80,14 @@ internal class DaemonTelemetry : TelemetrySource {
                     measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos()
                 ),
                 pkg,
-                nowMs
+                elapsedMs
             )
             measured
         } else {
             // A missed shell poll is not a stopped game. Carry the last real
             // reading for the same app, with its age, until the shared hold
             // limit is reached. An app switch still clears it immediately.
-            val held = readingHold.onFailedPoll(pkg, nowMs, SystemClock.elapsedRealtimeNanos())
+            val held = readingHold.onFailedPoll(pkg, elapsedMs, SystemClock.elapsedRealtimeNanos())
             carriedAgeMs = held?.sampleAgeMs ?: 0L
             held?.takeIf { it.valid && it.fps > 0f }?.let { it.fps to it.frameTimeMs }
         }
@@ -94,6 +95,10 @@ internal class DaemonTelemetry : TelemetrySource {
             ?: DaemonFrame(timestampMs = 0)
         return snapshot.copy(
             timestampMs = nowMs,
+            capturedElapsedMs = elapsedMs,
+            epoch = fpsCollector.epoch,
+            layer = fpsCollector.layer,
+            presentationEndNs = if (measured != null) fpsCollector.presentationEndNs else 0,
             topThreads = snapshot.topThreads.takeIf { snapshot.foregroundPackage == pkg }.orEmpty(),
             foregroundPackage = pkg,
             frameIntervalsNs = if (measured != null) fpsCollector.frameIntervalsNs else emptyList(),
@@ -251,13 +256,21 @@ internal class DaemonFpsCollector {
     private var lastFrames = -1L
     private var lastFramesAtMs = 0L
 
+    var epoch = 0L
+        private set
+    var layer: String? = null
+        private set
+    var presentationEndNs = 0L
+        private set
+
     var frameIntervalsNs: List<Long> = emptyList()
         private set
 
     fun sample(pkg: String?): Pair<Float, Float>? {
         frameIntervalsNs = emptyList()
-        if (pkg.isNullOrBlank()) return null
         if (pkg != packageName) {
+            epoch++
+            layer = null
             packageName = pkg
             candidates = emptyList()
             candidateIndex = 0
@@ -265,6 +278,8 @@ internal class DaemonFpsCollector {
             lastPresentNs = Long.MIN_VALUE
             lastFrames = -1L
         }
+
+        if (pkg.isNullOrBlank()) return null
 
         // `--list` is the expensive call. It is made once for an app, and again
         // only after every cached SurfaceView / VRI layer has been idle twice.
@@ -283,24 +298,30 @@ internal class DaemonFpsCollector {
 
         if (candidateIndex < candidates.size) {
             val name = candidates[candidateIndex]
-            val presents = latencies(name)
-            // The latency dump is a rolling ring buffer. A frame is new only
-            // when its present timestamp is strictly after the one we saw.
-            val fresh = if (lastPresentNs == Long.MIN_VALUE) {
-                lastPresentNs = presents.lastOrNull() ?: Long.MIN_VALUE
-                emptyList()
-            } else {
-                presents.filter { it > lastPresentNs }
+            if (layer != name) {
+                epoch++
+                layer = name
+                lastPresentNs = Long.MIN_VALUE
             }
-            if (fresh.size >= MIN_PRESENTS) {
-                val timeline = if (lastPresentNs != Long.MIN_VALUE) listOf(lastPresentNs) + fresh else fresh
-                val intervals = timeline.zipWithNext { a, b -> b - a }
-                val stats = computeFrameStats(intervals)
-                if (stats != null && stats.fps in 1f..500f) {
-                    frameIntervalsNs = intervals
-                    lastPresentNs = fresh.last()
+            val presents = latencies(name)
+            val latest = presents.lastOrNull()
+            val nowNs = System.nanoTime()
+            if (latest != null && latest in 1..nowNs &&
+                nowNs - latest <= com.framescope.monitor.core.FPS_SAMPLE_STALE_MS * 1_000_000L) {
+                val intervals = continuousPresentationIntervals(presents, lastPresentNs)
+                if (intervals == null) {
+                    epoch++
+                    lastPresentNs = latest
                     idleTicks = 0
-                    return stats.fps to (1000f / stats.fps)
+                    return null
+                }
+                val stats = computeFrameStats(intervals)
+                if (stats != null) {
+                    frameIntervalsNs = intervals
+                    lastPresentNs = latest
+                    presentationEndNs = latest
+                    idleTicks = 0
+                    return stats.fps to stats.frameTimeMs
                 }
             }
             idleTicks++
@@ -384,3 +405,18 @@ internal fun boundedDaemonCommand(vararg command: String): String = runCatching 
         runCatching { process.errorStream.close() }
     }
 }.getOrDefault("")
+
+
+/** Null indicates that the producer cannot establish continuity with the previous batch. */
+internal fun continuousPresentationIntervals(presents: List<Long>, previous: Long): List<Long>? {
+    if (previous <= 0 || presents.isEmpty()) return null
+    val start = presents.indexOf(previous)
+    if (start < 0) return null
+    val intervals = ArrayList<Long>(presents.lastIndex - start)
+    for (index in start + 1..presents.lastIndex) {
+        val current = presents[index]
+        if (current == Long.MAX_VALUE || current <= presents[index - 1]) return null
+        intervals.add(current - presents[index - 1])
+    }
+    return intervals
+}

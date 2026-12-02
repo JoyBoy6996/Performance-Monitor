@@ -46,6 +46,8 @@ internal class DaemonServer(
         server = bound
         collectorStatus = "starting"
         thread(name = "qstats-collector", isDaemon = true) {
+            val producerId = java.util.UUID.randomUUID().toString()
+            var sequence = 0L
             while (running.get() && server === bound) {
                 if (subscribers.get() == 0) {
                     collectorStatus = "idle"
@@ -57,7 +59,7 @@ internal class DaemonServer(
                 runCatching { telemetry.collect() }
                     .onSuccess {
                         if (server === bound) {
-                            val encoded = DaemonProtocol.encode(it)
+                            val encoded = DaemonProtocol.encode(it.copy(producerId = producerId, sequence = ++sequence))
                             feeds.forEach { client -> client.offer(encoded) }
                             collectorStatus = "ready"
                         }

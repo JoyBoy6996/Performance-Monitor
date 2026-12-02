@@ -398,7 +398,18 @@ data class SessionRecord(
      * frame rate. Null when no source could report it; never a guessed number.
      */
     val displayHz: Float? = null,
-    val frameIntervalsNs: List<Long> = emptyList()
+    val frameIntervalsNs: List<Long> = emptyList(),
+    val frameCoverage: FrameCoverage? = null
+)
+
+data class FrameCoverage(
+    val batches: Long,
+    val missingBatches: Long,
+    val discontinuities: Int,
+    val coveredNs: Long,
+    val recordingNs: Long,
+    val rawTruncated: Boolean,
+    val frameLow1Fps: Float? = null
 )
 
 /** Device facts stored with a run so an old session still shows the right test setup. */

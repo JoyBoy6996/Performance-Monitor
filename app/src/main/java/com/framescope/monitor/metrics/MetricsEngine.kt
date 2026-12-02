@@ -5,6 +5,7 @@ import com.framescope.monitor.core.AppSettings
 import com.framescope.monitor.core.CpuGroupMetric
 import com.framescope.monitor.core.CrashLog
 import com.framescope.monitor.daemon.measurementAgeMs
+import com.framescope.monitor.daemon.fpsSourceLabel
 import com.framescope.monitor.daemon.DaemonFrame
 import com.framescope.monitor.daemon.DaemonMetricsClient
 import android.os.SystemClock
@@ -328,7 +329,8 @@ class MetricsEngine(
         val fps = frame.fps?.takeIf { it.isFinite() && it > 0f } ?: return null
         val frameTime = frame.frameTimeMs?.takeIf { it.isFinite() && it > 0f } ?: (1_000f / fps)
         val age = daemonFrameAgeMs(frame) ?: return null
-        if (frame.measurementAgeMs(age, System.nanoTime()) > FPS_SAMPLE_STALE_MS) return null
+        val measurementAge = frame.measurementAgeMs(age, System.nanoTime())
+        if (measurementAge > FPS_SAMPLE_STALE_MS) return null
         val repeated = lastDaemonFrameTimestamp == frame.timestampMs
         lastDaemonFrameTimestamp = frame.timestampMs
         return FpsState(
@@ -336,12 +338,12 @@ class MetricsEngine(
             held = repeated || frame.sampleAgeMs > 0L,
             frameIntervalsNs = frame.frameIntervalsNs,
             frameTimeMs = frameTime,
-            source = if (frame.producerId != null && frame.layer != null) "SurfaceFlinger presented (daemon)" else "Daemon FPS estimate",
+            source = frame.fpsSourceLabel(),
             surface = frame.layer,
             valid = true,
             availability = MetricAvailability.AVAILABLE,
             measuredAtElapsedNanos = SystemClock.elapsedRealtimeNanos(),
-            sampleAgeMs = frame.measurementAgeMs(age, System.nanoTime()),
+            sampleAgeMs = measurementAge,
             measurementWindowMs = frame.frameIntervalsNs.sum() / 1_000_000L,
             sourceKind = FpsSourceKind.SURFACE_FLAINGER_LATENCY,
             appPackage = frame.foregroundPackage

@@ -50,8 +50,11 @@ internal object DaemonProtocol {
         val obj = JSONObject(line)
         DaemonFrame(
             frameIntervalsNs = obj.optJSONArray("intervals_ns")?.let { values ->
-                (0 until minOf(values.length(), 1024)).mapNotNull {
-                    values.optLong(it).takeIf { value -> value > 0 && value < Long.MAX_VALUE }
+                if (values.length() > 1024) return@runCatching null
+                List(values.length()) { index ->
+                    val value = values.optLong(index)
+                    if (value <= 0 || value == Long.MAX_VALUE) return@runCatching null
+                    value
                 }
             }.orEmpty(),
             producerId = obj.optString("producer", "").takeIf { it.isNotBlank() },

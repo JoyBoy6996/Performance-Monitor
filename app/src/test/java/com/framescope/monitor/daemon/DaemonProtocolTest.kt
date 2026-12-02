@@ -47,6 +47,19 @@ class DaemonProtocolTest {
     }
 
     @Test
+    fun `legacy and hardware-only messages do not claim a presented source`() {
+        val legacy = DaemonProtocol.decode("""{"t":1,"pkg":"game","fps":60}""")!!
+        assertEquals("Daemon FPS estimate", legacy.fpsSourceLabel())
+        val hardware = DaemonProtocol.decode("""{"t":1,"pkg":"game","cpu":40}""")!!
+        assertNull(hardware.fps)
+    }
+
+    @Test
+    fun `an invalid interval rejects the entire batch`() {
+        assertNull(DaemonProtocol.decode("""{"t":1,"intervals_ns":[100,0,100]}"""))
+    }
+
+    @Test
     fun `a broken line is ignored`() {
         assertNull(DaemonProtocol.decode("not json"))
     }

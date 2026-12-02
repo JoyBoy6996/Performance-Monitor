@@ -662,6 +662,10 @@ class ShellHub(
     @Volatile
     private var dumpGrantReason: String? = null
 
+    /** Launch setup commands specifically with Shizuku's shell identity. */
+    suspend fun execShizukuSetup(command: String): ShellResult =
+        shizukuRunner.exec(command, 10_000)
+
     suspend fun tryGrantDumpPermission(): Boolean {
         if (hasDumpPermission()) {
             dumpGrantAttempted = true

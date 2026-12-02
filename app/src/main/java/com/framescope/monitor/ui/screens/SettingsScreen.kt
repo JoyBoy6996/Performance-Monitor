@@ -567,19 +567,35 @@ fun SettingsScreen(
         }
 
         item {
+            Panel {
+                Text("Activate with Shizuku", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Start Shizuku and grant Qstats access once to launch an independent monitoring helper. Activate again after reboot or if Android stops the helper.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                FilledTonalButton(
+                    enabled = daemonState != DaemonSetupState.CONNECTING,
+                    onClick = { container.daemon.startWithShizuku(container.hub) }
+                ) { Text("Activate monitoring") }
+                Text(
+                    if (daemonConnected) "Helper connected" else "Helper disconnected · activation may be needed",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                if (daemonMessage.isNotBlank()) Text(daemonMessage)
+            }
+        }
+
+        item {
             Panel(contentPadding = 0.dp) {
                 Column(Modifier.padding(Space.lg)) {
                     Text(
-                        text = "Permanent shell access (DUMP)",
+                        text = "Diagnostic permission (DUMP)",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.height(Space.xs))
                     Text(
-                        text = "With this permission the frame rate is read in the app's own " +
-                            "shell: the answer is never cut short and the reading of a game " +
-                            "is the same one the device itself gives. It is granted once and " +
-                            "lasts until the app is removed.",
+                        text = "Allows supported diagnostic reads under the app identity. Device restrictions still apply. The grant can remain after reboot, until revoked or the app is uninstalled.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -675,7 +691,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(Space.md))
                     val adbLine = when {
                         dumpActive ->
-                            "Permanent shell access (DUMP) is active — Qstats reads live FPS from its own " +
+                            "Diagnostic permission (DUMP) is active — Qstats reads live FPS from its own " +
                                 "shell. No ADB bridge or key is needed; this survives every restart."
                         shizukuActive ->
                             "Shizuku is active — Qstats has shell access and reads live FPS. No ADB key is " +

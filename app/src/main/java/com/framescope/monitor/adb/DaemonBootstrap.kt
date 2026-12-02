@@ -114,6 +114,62 @@ class DaemonBootstrap(
         }
     }
 
+    /** Activate an independent helper using the authorized Shizuku UserService. */
+    fun startWithShizuku(hub: com.framescope.monitor.shell.ShellHub) {
+        if (!busy.compareAndSet(false, true)) return
+        _state.value = DaemonSetupState.CONNECTING
+        _message.value = "Starting independent monitoring through Shizuku…"
+        scope.launch {
+            try {
+                val identity = hub.execShizukuSetup("id -u")
+                check(identity.ok && identity.out.trim() in setOf("2000", "0")) {
+                    "Start Shizuku and grant Qstats access, then retry."
+                }
+                hub.tryGrantDumpPermission()
+                val port = settings.daemonPort.value.takeIf { it in 1024..65535 } ?: 27910
+                val previous = settings.daemonToken.value
+                if (previous.length >= 32) {
+                    stopPreviousDaemon(port, previous)
+                    delay(250)
+                }
+                val token = DaemonLaunch.newToken()
+                val result = hub.execShizukuSetup(DaemonLaunch.command(port, token, context.packageName))
+                check(result.ok) { result.err.ifBlank { "The helper could not launch." } }
+                verifyDaemon(port, token)
+                settings.daemonPort.value = port
+                settings.daemonToken.value = token
+                settings.setupCompleted.value = true
+                _state.value = DaemonSetupState.ACTIVE
+                _message.value = "Independent helper verified. You can stop Shizuku. Reactivate after reboot or if the helper stops."
+            } catch (e: Exception) {
+                fail(e.message ?: "Activation failed")
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
+    private suspend fun verifyDaemon(port: Int, token: String) {
+        repeat(12) {
+            val ready = runCatching {
+                Socket().use { socket ->
+                    socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
+                    socket.soTimeout = 3_000
+                    val writer = socket.getOutputStream().bufferedWriter()
+                    writer.write(DaemonProtocol.AUTH_PREFIX + token)
+                    writer.newLine()
+                    writer.flush()
+                    val reader = socket.getInputStream().bufferedReader()
+                    reader.readLine() == DaemonProtocol.OK &&
+                        DaemonProtocol.decode(reader.readLine().orEmpty()) != null
+                }
+            }.getOrDefault(false)
+            if (ready) return
+            delay(250)
+        }
+        error("The helper did not return authenticated telemetry. Keep Shizuku running and retry.")
+    }
+
     /** Step 3 (and the only step after a reboot): launch the daemon. */
     fun startDaemon(manualPort: Int? = null) {
         if (!busy.compareAndSet(false, true)) return
@@ -146,12 +202,14 @@ class DaemonBootstrap(
                 val token = DaemonLaunch.newToken()
                 val daemonPort = settings.daemonPort.value.takeIf { it in 1024..65535 } ?: 27910
                 session.shell(DaemonLaunch.command(daemonPort, token))
-                settings.daemonToken.value = token
+                verifyDaemon(daemonPort, token)
                 settings.daemonPort.value = daemonPort
+                settings.daemonToken.value = token
                 settings.setupCompleted.value = true
                 _state.value = DaemonSetupState.ACTIVE
                 _message.value = "UID 2000 Daemon active — you can turn off Wireless Debugging now."
                 withContext(Dispatchers.Main) { DaemonNotifier.showStarted(context) }
+                busy.set(false)
                 runCatching { session.disconnect() }
             } catch (e: Exception) {
                 fail(e.message ?: "The daemon could not be started")

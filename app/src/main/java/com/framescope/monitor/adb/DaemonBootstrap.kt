@@ -137,11 +137,11 @@ class DaemonBootstrap(
                 check(result.ok) { result.err.ifBlank { "The helper could not launch." } }
                 try {
                     verifyDaemon(port, token)
-                } catch (error: Exception) {
+                } catch (failure: Exception) {
                     val log = runCatching {
                         hub.execShizukuSetup("tail -c 3000 /data/local/tmp/qstats_daemon.log").out
                     }.getOrDefault("").replace(token, "[redacted]").trim()
-                    error("Activation failed: ${error.message}
+                    error("Activation failed: ${failure.message}
 ${log.ifBlank { "No startup log was available." }}")
                 }
                 settings.daemonPort.value = port

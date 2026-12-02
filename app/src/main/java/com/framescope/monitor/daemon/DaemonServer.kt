@@ -25,7 +25,9 @@ internal class DaemonServer(
     private val intervalMs: Long = 400L
 ) {
     private val running = AtomicBoolean(false)
-    private var server: ServerSocket? = null
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var latestFrame: String? = null
+    @Volatile private var collectorStatus = "starting"
     private val clients = Collections.newSetFromMap(
         java.util.concurrent.ConcurrentHashMap<Socket, Boolean>()
     )
@@ -40,6 +42,22 @@ internal class DaemonServer(
             throw e
         }
         server = bound
+        latestFrame = null
+        collectorStatus = "starting"
+        thread(name = "qstats-collector", isDaemon = true) {
+            while (running.get() && server === bound) {
+                val started = System.nanoTime()
+                runCatching { telemetry.collect() }
+                    .onSuccess {
+                        if (server === bound) {
+                            latestFrame = DaemonProtocol.encode(it)
+                            collectorStatus = "ready"
+                        }
+                    }
+                    .onFailure { collectorStatus = "failed: ${it.javaClass.simpleName}" }
+                Thread.sleep((intervalMs - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(20))
+            }
+        }
         thread(name = "qstats-daemon-accept", isDaemon = true) {
             while (running.get()) {
                 val socket = runCatching { server?.accept() }.getOrNull() ?: break
@@ -83,9 +101,7 @@ internal class DaemonServer(
             if (!feedStarted.compareAndSet(false, true)) return
             thread(name = "qstats-daemon-feed", isDaemon = true) {
                 while (authenticated && running.get() && !socket.isClosed) {
-                    runCatching { telemetry.collect() }
-                        .onSuccess { send(DaemonProtocol.encode(it)) }
-                        .onFailure { System.err.println("Telemetry collection failed: ${it.stackTraceToString()}") }
+                    latestFrame?.let { send(it) }
                     try {
                         Thread.sleep(intervalMs)
                     } catch (_: InterruptedException) {
@@ -109,7 +125,7 @@ internal class DaemonServer(
                                 put("version", DaemonProtocol.VERSION)
                                 put("uid", android.os.Process.myUid())
                                 put("pid", android.os.Process.myPid())
-                                put("collector", "available")
+                                put("collector", collectorStatus)
                             }.toString())
                         } else send(DaemonProtocol.ERROR)
                         break

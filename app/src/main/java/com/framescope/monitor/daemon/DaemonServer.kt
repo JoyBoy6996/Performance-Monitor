@@ -73,6 +73,7 @@ internal class DaemonServer(
 
     fun stop() {
         running.set(false)
+        telemetry.close()
         runCatching { server?.close() }
         server = null
         // A blocked read on an accepted socket otherwise keeps its feed thread

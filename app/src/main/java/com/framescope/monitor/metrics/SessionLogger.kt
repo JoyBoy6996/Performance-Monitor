@@ -313,7 +313,7 @@ class SessionLogger(private val store: SessionStore) {
         if (!isRecording || !fpsState.valid || fpsState.held) return
 
         // Bound raw frame storage to keep long sessions within the app memory budget.
-        frameIntervalsNs.addAll(fpsState.frameIntervalsNs.take((500_000 - frameIntervalsNs.size).coerceAtLeast(0)))
+        frameIntervalsNs.addAll(fpsState.frameIntervalsNs.take((20_000 - frameIntervalsNs.size).coerceAtLeast(0)))
         val now = System.currentTimeMillis()
         val nowSec = now / 1000
 

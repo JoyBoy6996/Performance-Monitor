@@ -21,14 +21,46 @@ import java.util.concurrent.TimeUnit
 /** A source of real frames; the server only serialises what it is given. */
 internal interface TelemetrySource {
     fun collect(): DaemonFrame
+    fun close() {}
 }
 
 internal class DaemonTelemetry : TelemetrySource {
     private val fpsCollector = DaemonFpsCollector()
     private val readingHold = ReadingHold()
     private var previousCpu = emptyMap<Int, Pair<Long, Long>>()
+    @Volatile private var hardware = DaemonFrame(timestampMs = 0)
+    private var hardwareWorker: Thread? = null
+
+    @Synchronized
+    private fun startHardware() {
+        if (hardwareWorker?.isAlive == true) return
+        hardwareWorker = kotlin.concurrent.thread(name = "qstats-hardware", isDaemon = true) {
+            while (!Thread.currentThread().isInterrupted) {
+                runCatching {
+                    val cpu = cpuLoads()
+                    hardware = DaemonFrame(
+                        timestampMs = System.currentTimeMillis(),
+                        cpuPercent = cpu.first,
+                        coreLoads = cpu.second,
+                        coreFreqMHz = coreFrequencies(cpu.second.size),
+                        gpuPercent = gpuPercent(),
+                        gpuFreqMHz = gpuFrequencyMHz(),
+                        thermalMaxC = thermalMaxC(),
+                        batteryPowerW = batteryPowerWatts(),
+                        ramPercent = ramPercent()
+                    )
+                }
+                try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+            }
+        }
+    }
+
+    override fun close() {
+        hardwareWorker?.interrupt()
+    }
 
     override fun collect(): DaemonFrame {
+        startHardware()
         val pkg = foregroundPackage()
         val nowMs = System.currentTimeMillis()
         val measured = fpsCollector.sample(pkg)
@@ -53,23 +85,15 @@ internal class DaemonTelemetry : TelemetrySource {
             carriedAgeMs = held?.sampleAgeMs ?: 0L
             held?.takeIf { it.valid && it.fps > 0f }?.let { it.fps to it.frameTimeMs }
         }
-        val cpu = cpuLoads()
-        return DaemonFrame(
+        val snapshot = hardware.takeIf { System.currentTimeMillis() - it.timestampMs < 5000 }
+            ?: DaemonFrame(timestampMs = 0)
+        return snapshot.copy(
             timestampMs = nowMs,
             foregroundPackage = pkg,
             frameIntervalsNs = if (measured != null) fpsCollector.frameIntervalsNs else emptyList(),
             fps = fps?.first,
             frameTimeMs = fps?.second,
-            sampleAgeMs = carriedAgeMs,
-            cpuPercent = cpu.first,
-            coreLoads = cpu.second,
-            coreFreqMHz = coreFrequencies(cpu.second.size),
-            gpuPercent = gpuPercent(),
-            gpuFreqMHz = gpuFrequencyMHz(),
-            thermalMaxC = thermalMaxC(),
-            batteryPowerW = batteryPowerWatts(),
-            ramPercent = ramPercent(),
-            topThreads = if (pkg.isNullOrBlank()) emptyList() else topThreads(pkg)
+            sampleAgeMs = carriedAgeMs
         )
     }
 
@@ -262,9 +286,11 @@ internal class DaemonFpsCollector {
                 presents.filter { it > lastPresentNs }
             }
             if (fresh.size >= MIN_PRESENTS) {
-                val stats = computeFrameStats(fresh.zipWithNext { a, b -> b - a })
+                val timeline = if (lastPresentNs != Long.MIN_VALUE) listOf(lastPresentNs) + fresh else fresh
+                val intervals = timeline.zipWithNext { a, b -> b - a }
+                val stats = computeFrameStats(intervals)
                 if (stats != null && stats.fps in 1f..500f) {
-                    frameIntervalsNs = fresh.zipWithNext { a, b -> b - a }
+                    frameIntervalsNs = intervals
                     lastPresentNs = fresh.last()
                     idleTicks = 0
                     return stats.fps to (1000f / stats.fps)

@@ -30,6 +30,7 @@ internal class DaemonTelemetry : TelemetrySource {
     private var previousCpu = emptyMap<Int, Pair<Long, Long>>()
     @Volatile private var hardware = DaemonFrame(timestampMs = 0)
     private var hardwareWorker: Thread? = null
+    @Volatile private var hardwarePackage: String? = null
 
     @Synchronized
     private fun startHardware() {
@@ -37,9 +38,12 @@ internal class DaemonTelemetry : TelemetrySource {
         hardwareWorker = kotlin.concurrent.thread(name = "qstats-hardware", isDaemon = true) {
             while (!Thread.currentThread().isInterrupted) {
                 runCatching {
+                    val target = hardwarePackage
                     val cpu = cpuLoads()
                     hardware = DaemonFrame(
                         timestampMs = System.currentTimeMillis(),
+                        foregroundPackage = target,
+                        topThreads = target?.let { topThreads(it) }.orEmpty(),
                         cpuPercent = cpu.first,
                         coreLoads = cpu.second,
                         coreFreqMHz = coreFrequencies(cpu.second.size),
@@ -62,6 +66,7 @@ internal class DaemonTelemetry : TelemetrySource {
     override fun collect(): DaemonFrame {
         startHardware()
         val pkg = foregroundPackage()
+        hardwarePackage = pkg
         val nowMs = System.currentTimeMillis()
         val measured = fpsCollector.sample(pkg)
         var carriedAgeMs = 0L
@@ -89,6 +94,7 @@ internal class DaemonTelemetry : TelemetrySource {
             ?: DaemonFrame(timestampMs = 0)
         return snapshot.copy(
             timestampMs = nowMs,
+            topThreads = snapshot.topThreads.takeIf { snapshot.foregroundPackage == pkg }.orEmpty(),
             foregroundPackage = pkg,
             frameIntervalsNs = if (measured != null) fpsCollector.frameIntervalsNs else emptyList(),
             fps = fps?.first,

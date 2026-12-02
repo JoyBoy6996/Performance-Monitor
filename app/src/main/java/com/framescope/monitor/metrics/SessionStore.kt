@@ -170,27 +170,50 @@ class SessionStore(context: Context) {
 
     @Synchronized
     private fun load() {
-        // Read from SQLite database with safety
-        val dbRecords = runCatching { dbHelper.getAllRecords() }.getOrElse {
+        val records = runCatching {
+            migrateLegacy()
+            dbHelper.getAllRecords()
+        }.getOrElse {
             android.util.Log.e("SessionStore", "Could not load session history", it)
-            return
+            runCatching { dbHelper.getAllRecords() }.getOrDefault(emptyList())
         }
-        if (dbRecords.isNotEmpty()) {
-            _sessions.value = dbRecords.take(MAX_RECORDS)
-            return
-        }
+        _sessions.value = records.take(MAX_RECORDS)
+    }
 
-        // Migration: check legacy JSON files if DB is empty
-        val files = dir.listFiles { f -> f.extension == "json" } ?: emptyArray()
-        val jsonRecords = files.mapNotNull { runCatching { fromJson(it.readText()) }.getOrNull() }
-            .filter { it.totalFrames > 0 }
-            .sortedByDescending { it.startedAt }
-
-        if (jsonRecords.isNotEmpty()) {
-            _sessions.value = jsonRecords.take(MAX_RECORDS)
-            enqueueWrite {
-                jsonRecords.forEach { runCatching { dbHelper.insertRecord(it) } }
+    private fun migrateLegacy() {
+        val db = dbHelper.writableDatabase
+        dbHelper.transaction {
+            if (dbHelper.legacyMigrationDone()) return@transaction
+            val previousIds = dbHelper.getAllRecords().mapTo(mutableSetOf()) { it.id }
+            val files = checkNotNull(dir.listFiles { file -> file.extension == "json" }) {
+                "Legacy sessions directory could not be read"
             }
+            val imported = mutableMapOf<String, SessionRecord>()
+            var malformed = 0
+            for (file in files.sortedBy { it.name }) {
+                val text = file.readText()
+                val record = runCatching { fromJson(text) }.getOrNull()
+                if (record == null) {
+                    malformed++
+                } else if (previousIds.add(record.id)) {
+                    dbHelper.insertRecord(record)
+                    imported[record.id] = record
+                }
+            }
+            val verified = dbHelper.getAllRecords().associateBy { it.id }
+            check(verified.keys == previousIds) { "Legacy session IDs did not verify" }
+            for ((id, record) in imported) {
+                val saved = checkNotNull(verified[id])
+                check(saved.startedAt == record.startedAt && saved.durationMs == record.durationMs &&
+                    saved.appPackage == record.appPackage && saved.fpsSeries == record.fpsSeries &&
+                    saved.frameIntervalsNs == record.frameIntervalsNs && saved.frameCoverage == record.frameCoverage) {
+                    "Legacy session payload did not verify"
+                }
+            }
+            db.insertOrThrow("session_metadata", null, ContentValues().apply {
+                put("key", "legacy_json_migrated")
+                put("value", "imported=${imported.size};malformed=$malformed")
+            })
         }
     }
 
@@ -201,8 +224,6 @@ class SessionStore(context: Context) {
             synchronized(this@SessionStore) {
                 _sessions.value = (listOf(record) + _sessions.value.filterNot { it.id == record.id }).take(MAX_RECORDS)
             }
-            runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
-            runCatching { pruneRecords() }
         }
     }
 
@@ -219,7 +240,6 @@ class SessionStore(context: Context) {
         enqueueWrite {
             dbHelper.deleteRecord(id)
             _sessions.value = _sessions.value.filterNot { it.id == id }
-            runCatching { File(dir, "$id.json").delete() }
         }
     }
 
@@ -231,7 +251,6 @@ class SessionStore(context: Context) {
         enqueueWrite {
             dbHelper.updateNote(id, updated.note)
             _sessions.value = _sessions.value.map { if (it.id == id) it.copy(note = updated.note) else it }
-            runCatching { File(dir, "$id.json").writeText(toJson(updated)) }
         }
     }
 
@@ -247,10 +266,6 @@ class SessionStore(context: Context) {
                 database.endTransaction()
             }
             _sessions.value = dbHelper.getAllRecords().take(MAX_RECORDS)
-            records.forEach { record ->
-                runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
-            }
-            runCatching { pruneRecords() }
         }
     }
 
@@ -259,18 +274,6 @@ class SessionStore(context: Context) {
         enqueueWrite {
             dbHelper.clearAll()
             _sessions.value = emptyList()
-            runCatching { dir.listFiles { f -> f.extension == "json" }?.forEach { it.delete() } }
-        }
-    }
-
-    private fun pruneRecords() {
-        val current = dbHelper.getAllRecords()
-        if (current.size > MAX_RECORDS) {
-            val toRemove = current.drop(MAX_RECORDS)
-            toRemove.forEach {
-                runCatching { dbHelper.deleteRecord(it.id) }
-                runCatching { File(dir, "${it.id}.json").delete() }
-            }
         }
     }
 
@@ -473,7 +476,28 @@ class SessionStore(context: Context) {
     private class SessionDatabaseHelper(context: Context) :
         SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
+        fun <T> transaction(block: () -> T): T {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                val result = block()
+                db.setTransactionSuccessful()
+                return result
+            } finally {
+                db.endTransaction()
+            }
+        }
+
+        fun legacyMigrationDone(): Boolean = writableDatabase.rawQuery(
+            "SELECT 1 FROM session_metadata WHERE key = 'legacy_json_migrated'", null
+        ).use { it.moveToFirst() }
+
+        private fun createSessionMetadata(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS session_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
+            createSessionMetadata(db)
             db.execSQL(
                 """
                 CREATE TABLE $TABLE_RECORDS (
@@ -567,6 +591,7 @@ class SessionStore(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 16) createSessionMetadata(db)
             if (oldVersion < 15) addColumnIfMissing(db, TABLE_RECORDS, "frame_coverage", "TEXT")
             if (oldVersion < 14) addColumnIfMissing(db, TABLE_RECORDS, "frame_intervals_ns", "TEXT")
             if (oldVersion < 13) addColumnIfMissing(db, TABLE_RECORDS, "segments", "TEXT")
@@ -1022,7 +1047,7 @@ class SessionStore(context: Context) {
 
         companion object {
             private const val DB_NAME = "framescope_sessions.db"
-            private const val DB_VERSION = 15
+            private const val DB_VERSION = 16
             private const val TABLE_RECORDS = "session_records"
             private const val TABLE_SAMPLES = "session_samples"
         }

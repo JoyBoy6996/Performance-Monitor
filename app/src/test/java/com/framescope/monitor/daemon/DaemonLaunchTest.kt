@@ -25,6 +25,15 @@ class DaemonLaunchTest {
     }
 
     @Test
+    fun `submission does not depend on the launcher's transient pid`() {
+        val command = DaemonLaunch.command(27_910, token)
+        assertTrue(command.contains("command -v nohup"))
+        assertTrue(command.contains("command -v setsid"))
+        assertTrue(command.endsWith("echo ${DaemonLaunch.LAUNCHED}"))
+        assertFalse(command.contains("kill -0"))
+    }
+
+    @Test
     fun `the command has no socket path and no latency clear`() {
         val command = DaemonLaunch.command(27_910, token)
         assertFalse(command.contains("latency-clear"))

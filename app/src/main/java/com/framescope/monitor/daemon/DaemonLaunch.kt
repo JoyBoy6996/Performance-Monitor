@@ -5,7 +5,7 @@ import java.security.SecureRandom
 /**
  * The one-line bootstrap sent through the phone's own ADB-over-TLS shell.
  *
- * The child ignores SIGHUP and starts a new session when setsid is available.
+ * The child ignores SIGHUP, uses nohup when available and starts a new session with setsid.
  * Android may still stop it because of device process restrictions.
  * The token is hex and the port is an integer, so neither can inject a shell
  * command.
@@ -44,12 +44,13 @@ internal object DaemonLaunch {
             append("umask 077; : >\"\$LOG\" || { echo 'Cannot create daemon log in /data/local/tmp' >&2; exit 1; }; ")
             append("export CLASSPATH=\"\$APK\"; ")
             append("if command -v setsid >/dev/null 2>&1; then DETACH=setsid; else DETACH=; fi; ")
-            append("(trap '' HUP; exec \$DETACH /system/bin/app_process /system/bin ")
+            append("if command -v nohup >/dev/null 2>&1; then NOHUP=nohup; else NOHUP=; fi; ")
+            append("(trap '' HUP; exec \$NOHUP \$DETACH /system/bin/app_process /system/bin ")
             append("com.qstats.fpsmonitor.daemon.QstatsDaemonMain --port $port --token $token --startup-lease")
             append(") >\"\$LOG\" 2>&1 </dev/null & ")
-            append("PID=\$!; sleep 1; ")
-            append("if kill -0 \$PID 2>/dev/null; then echo $LAUNCHED; ")
-            append("else cat \"\$LOG\" >&2; echo 'Daemon exited during startup' >&2; exit 1; fi")
+            // setsid may fork. The shell's background PID cannot establish
+            // whether the daemon is alive. Bootstrap verifies the actual peer.
+            append("echo $LAUNCHED")
         }
     }
 }

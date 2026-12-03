@@ -177,13 +177,15 @@ class SessionStore(context: Context) {
 
     @Synchronized
     private fun load() {
-        val records = runCatching {
-            migrateLegacy()
-            recoverInterruptedSessions()
-            dbHelper.getAllRecords(MAX_RECORDS)
-        }.getOrElse {
+        runCatching { migrateLegacy() }.onFailure {
+            android.util.Log.e("SessionStore", "Legacy session migration will retry on next launch", it)
+        }
+        runCatching { recoverInterruptedSessions() }.onFailure {
+            android.util.Log.e("SessionStore", "Interrupted session recovery will retry on next launch", it)
+        }
+        val records = runCatching { dbHelper.getAllRecords(MAX_RECORDS) }.getOrElse {
             android.util.Log.e("SessionStore", "Could not load session history", it)
-            runCatching { dbHelper.getAllRecords(MAX_RECORDS) }.getOrDefault(emptyList())
+            emptyList()
         }
         _sessions.value = records.take(MAX_RECORDS)
     }
@@ -240,10 +242,18 @@ class SessionStore(context: Context) {
     }
 
     internal fun finalizeRecording(record: SessionRecord, batch: SessionCheckpoint) = enqueueWrite {
-        dbHelper.transaction {
-            dbHelper.writeCheckpoint(batch)
-            dbHelper.insertRecord(record)
-            dbHelper.removeCheckpoint(record.id)
+        try {
+            dbHelper.transaction {
+                dbHelper.writeCheckpoint(batch)
+                dbHelper.insertRecord(record)
+                dbHelper.removeCheckpoint(record.id)
+            }
+        } catch (failure: Exception) {
+            // If publishing the summary failed, the latest samples may still be
+            // writable as a checkpoint. Preserve any older committed checkpoint.
+            runCatching { dbHelper.transaction { dbHelper.writeCheckpoint(batch) } }
+                .onFailure(failure::addSuppressed)
+            throw failure
         }
         // The transaction only changes this record. Reuse the already-decoded
         // payloads when refreshing the visible list after a recording.
@@ -1280,10 +1290,12 @@ private fun com.framescope.monitor.core.FrameCoverage.toJson() = JSONObject().ap
     put("recordingNs", recordingNs)
     put("rawTruncated", rawTruncated)
     frameLow1Fps?.let { put("frameLow1Fps", it.toDouble()) }
+    cutoffConfirmed?.let { put("cutoffConfirmed", it) }
 }
 
 private fun JSONObject.toFrameCoverage() = com.framescope.monitor.core.FrameCoverage(
     optLong("batches"), optLong("missingBatches"), optInt("discontinuities"),
     optLong("coveredNs"), optLong("recordingNs"), optBoolean("rawTruncated"),
-    optDouble("frameLow1Fps").toFloat().takeIf { it.isFinite() && it > 0f }
+    optDouble("frameLow1Fps").toFloat().takeIf { it.isFinite() && it > 0f },
+    opt("cutoffConfirmed") as? Boolean
 )

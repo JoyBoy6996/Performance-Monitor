@@ -223,22 +223,21 @@ class DaemonBootstrap(
     private suspend fun activate(apk: String? = null, shell: suspend (String) -> String) {
         val previousPort = settings.daemonPort.value
         val previousToken = settings.daemonToken.value
-        val previousRequiresProof = settings.daemonRequiresProof.value
         val candidate = launchVerifiedDaemon(::availableDaemonPort, DaemonLaunch::newToken,
             launch = { port, token -> shell(DaemonLaunch.command(port, token, context.packageName, apk)) },
             readLog = { port -> shell("tail -c 3000 ${DaemonLaunch.logPath(port)}") },
             verify = ::verifyDaemon,
-            retire = { port, token -> retireDaemon(port, token, requireProof = true) })
+            retire = ::retireDaemon)
         // No suspension between verification and publishing the new credentials.
         try {
             settings.saveDaemonConnection(candidate.first, candidate.second)
         } catch (failure: Exception) {
-            retireDaemon(candidate.first, candidate.second, requireProof = true)
+            retireDaemon(candidate.first, candidate.second)
             throw failure
         }
         settings.setupCompleted.value = true
         _state.value = DaemonSetupState.ACTIVE
-        retireDaemon(previousPort, previousToken, previousRequiresProof)
+        retireDaemon(previousPort, previousToken)
     }
 
     internal fun close() {
@@ -248,18 +247,18 @@ class DaemonBootstrap(
     private fun availableDaemonPort(): Int =
         java.net.ServerSocket(0, 1, InetAddress.getByName(AdbSession.LOOPBACK)).use { it.localPort }
 
-    private fun retireDaemon(port: Int, token: String, requireProof: Boolean) {
-        if (token.length >= 32 && port in 1024..65535) stopPreviousDaemon(port, token, requireProof)
+    private fun retireDaemon(port: Int, token: String) {
+        if (token.length >= 32 && port in 1024..65535) stopPreviousDaemon(port, token)
     }
 
     /** Asks a running daemon to STOP with its saved token, if it still answers. */
-    private fun stopPreviousDaemon(port: Int, token: String, requireProof: Boolean): Boolean = runCatching {
+    private fun stopPreviousDaemon(port: Int, token: String): Boolean = runCatching {
         Socket().use { socket ->
             socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
             socket.soTimeout = 1_000
             val writer = socket.getOutputStream().bufferedWriter()
             val reader = socket.getInputStream().bufferedReader()
-            if (requireProof) DaemonProtocol.verifyPeer(reader, writer, token)
+            DaemonProtocol.verifyPeer(reader, writer, token)
             writer.write("${DaemonProtocol.AUTH_PREFIX}$token")
             writer.newLine()
             writer.write(DaemonProtocol.STOP)

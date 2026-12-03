@@ -250,8 +250,9 @@ class MetricsEngine(
                                 settings.daemonToken.flow.map { settings.daemonPort.value to it }
                                     .distinctUntilChanged()
                                     .collectLatest credentials@{ (port, token) ->
-                                        if (port !in 1024..65535 || token.length < 32) return@credentials
-                                        client.start(port, token, settings.daemonRequiresProof.value)
+                                        if (port !in 1024..65535 || token.length < 32 ||
+                                            !settings.daemonRequiresProof.value) return@credentials
+                                        client.start(port, token)
                                         try {
                                             kotlinx.coroutines.awaitCancellation()
                                         } finally {
@@ -952,9 +953,8 @@ class MetricsEngine(
     }
 
     @Synchronized
-    private fun drainRecordingFrames(final: Boolean = false, enabled: Boolean) {
+    private fun drainRecordingFrames(final: Boolean = false, enabled: Boolean, cutoff: Long = System.nanoTime()) {
         if (!sessionLogger.isRecording) return
-        val cutoff = System.nanoTime()
         val drain = daemonClient?.drainRecordingFrames(final) ?: return
         sessionLogger.noteFrameLoss(drain.missing, drain.discontinuities)
         if (!enabled) return
@@ -969,8 +969,9 @@ class MetricsEngine(
     @Synchronized
     fun stopRecording(): SessionRecord? {
         if (!_recording.value) return null
-        drainRecordingFrames(final = true, enabled = settings.measurementEnabled.value)
-        sessionLogger.finishFrameCoverage((System.nanoTime() - recordingStartedAtPresentationNs).coerceAtLeast(0))
+        val cutoff = System.nanoTime()
+        drainRecordingFrames(final = true, enabled = settings.measurementEnabled.value, cutoff = cutoff)
+        sessionLogger.finishFrameCoverage((cutoff - recordingStartedAtPresentationNs).coerceAtLeast(0))
         _recording.value = false
         val record = sessionLogger.stop(settings.fpsThreshold.value, sessionShellLogs())
         _live.value = LiveStats()

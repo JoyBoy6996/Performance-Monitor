@@ -8,6 +8,7 @@ internal class FrameCoverageTracker(private val rawLimit: Int = 20_000) {
     val intervals = ArrayList<Long>()
     private var identity: List<Any?>? = null
     private var previousEnd = 0L
+    private var coveredThrough = 0L
     private var coveredNs = 0L
     private var batches = 0L
     private var missing = 0L
@@ -36,22 +37,23 @@ internal class FrameCoverageTracker(private val rawLimit: Int = 20_000) {
         previousEnd = frame.presentationEndNs
         batches++
         for (delta in deltas) {
-            if (cursor >= startNs) {
+            if (cursor >= maxOf(startNs, coveredThrough)) {
                 coveredNs += delta
+                coveredThrough = cursor + delta
                 if (intervals.size < rawLimit) intervals.add(delta) else truncated = true
             }
             cursor += delta
         }
     }
 
-    fun snapshot(recordingNs: Long): FrameCoverage {
+    fun snapshot(recordingNs: Long, cutoffConfirmed: Boolean? = null): FrameCoverage {
         // Keep edge loss below 1% and require one continuous source and retained intervals.
-        val eligible = missing == 0L && breaks == 0 && !truncated && recordingNs > 0 &&
+        val eligible = cutoffConfirmed != false && missing == 0L && breaks == 0 && !truncated && recordingNs > 0 &&
             coveredNs <= recordingNs && coveredNs.toDouble() / recordingNs >= 0.99 && intervals.size >= 100
         val low = if (eligible) {
             val count = (intervals.size + 99) / 100
             (1_000_000_000.0 / intervals.sortedDescending().take(count).average()).toFloat()
         } else null
-        return FrameCoverage(batches, missing, breaks, coveredNs, recordingNs, truncated, low)
+        return FrameCoverage(batches, missing, breaks, coveredNs, recordingNs, truncated, low, cutoffConfirmed)
     }
 }

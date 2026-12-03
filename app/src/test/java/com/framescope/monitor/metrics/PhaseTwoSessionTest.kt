@@ -96,6 +96,25 @@ class PhaseTwoSessionTest {
         }
     }
 
+    @Test fun failedFirstFinalizationPreservesTailAsRecoverableCheckpoint() {
+        runBlocking {
+            val store = SessionStore(context)
+            val batch = checkpoint()
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                it.execSQL("CREATE TRIGGER reject_summary BEFORE INSERT ON session_records BEGIN SELECT RAISE(ABORT, 'test summary failure'); END")
+            }
+            val record = store.recordFromJson("""{"id":"run","durationMs":5000}""")
+            assertTrue(runCatching { store.finalizeRecording(record, batch).await() }.isFailure)
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                it.execSQL("DROP TRIGGER reject_summary")
+            }
+            val recovered = SessionStore(context).sessions.value.single()
+            assertTrue(recovered.interrupted)
+            assertEquals(listOf(60f), recovered.fpsSeries)
+            assertEquals("run", recovered.id)
+        }
+    }
+
     @Test fun normalFinalizationAtomicallyRetiresCheckpoint() {
         runBlocking {
             val store = SessionStore(context)

@@ -90,6 +90,28 @@ class DaemonMetricsClientTest {
         }
     }
 
+    @Test
+    fun `an endpoint without proof never receives the authentication token`() {
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        val client = DaemonMetricsClient()
+        java.net.ServerSocket(0, 1, loopback).use { listener ->
+            listener.soTimeout = 3_000
+            client.start(listener.localPort, "token")
+            try {
+                listener.accept().use { socket ->
+                    socket.soTimeout = 3_000
+                    val reader = socket.getInputStream().bufferedReader()
+                    assertTrue(reader.readLine().startsWith(DaemonProtocol.PROVE_PREFIX))
+                    socket.getOutputStream().write("ERR\n".toByteArray(Charsets.US_ASCII))
+                    assertEquals(null, reader.readLine())
+                    assertEquals(HelperConnection.AUTHENTICATION_FAILED, client.connection.value)
+                }
+            } finally {
+                client.stop()
+            }
+        }
+    }
+
     private fun waitFor(condition: () -> Boolean): Boolean {
         repeat(60) {
             if (condition()) return true

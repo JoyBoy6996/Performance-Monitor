@@ -66,6 +66,16 @@ class BackupPrivacyTest {
         assertEquals(120, settings.fpsThreshold.value)
     }
 
+    @Test fun preBackupMigrationDoesNotRequireApplicationStartup() {
+        val portable = context.getSharedPreferences(AppSettings.PORTABLE_PREFS, Context.MODE_PRIVATE)
+        val local = context.getSharedPreferences(AppSettings.DEVICE_PREFS, Context.MODE_PRIVATE)
+        portable.edit().putString("daemon_token", token).putInt("fps_threshold", 120).commit()
+        assertTrue(AppSettings.migrateLegacyConnectionSettings(portable, local))
+        assertFalse(portable.contains("daemon_token"))
+        assertEquals(token, local.getString("daemon_token", null))
+        assertEquals(120, portable.getInt("fps_threshold", 0))
+    }
+
     @Test fun malformedLegacyCredentialValuesFailClosed() {
         val legacy = context.getSharedPreferences("framescope", Context.MODE_PRIVATE)
         legacy.edit().putBoolean("daemon_token", true).putString("daemon_port", "29000")

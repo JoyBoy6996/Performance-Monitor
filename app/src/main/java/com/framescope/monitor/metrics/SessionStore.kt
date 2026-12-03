@@ -203,7 +203,7 @@ class SessionStore(context: Context) {
                 val record = runCatching { fromJson(text) }.getOrNull()
                 if (record == null) {
                     malformed++
-                } else if (previousIds.add(record.id)) {
+                } else if (!dbHelper.hasLegacyDeletion(record.id) && previousIds.add(record.id)) {
                     dbHelper.insertRecord(record)
                     imported[record.id] = record
                 }
@@ -306,7 +306,10 @@ class SessionStore(context: Context) {
     @Synchronized
     fun delete(id: String) {
         enqueueWrite {
-            dbHelper.deleteRecord(id)
+            dbHelper.transaction {
+                if (!dbHelper.legacyMigrationDone()) dbHelper.markLegacyDeletion(id)
+                dbHelper.deleteRecord(id)
+            }
             _sessions.value = _sessions.value.filterNot { it.id == id }
         }
     }
@@ -360,7 +363,10 @@ class SessionStore(context: Context) {
     @Synchronized
     fun clear() {
         enqueueWrite {
-            dbHelper.clearAll()
+            dbHelper.transaction {
+                if (!dbHelper.legacyMigrationDone()) dbHelper.writeMetadata("legacy_json_migrated", "cleared")
+                dbHelper.clearAll()
+            }
             _sessions.value = emptyList()
         }
     }
@@ -583,6 +589,19 @@ class SessionStore(context: Context) {
         fun legacyMigrationDone(): Boolean = writableDatabase.rawQuery(
             "SELECT 1 FROM session_metadata WHERE key = 'legacy_json_migrated'", null
         ).use { it.moveToFirst() }
+
+        fun hasLegacyDeletion(id: String): Boolean = readableDatabase.rawQuery(
+            "SELECT 1 FROM session_metadata WHERE key = ?", arrayOf("deleted:$id")
+        ).use { it.moveToFirst() }
+
+        fun markLegacyDeletion(id: String) = writeMetadata("deleted:$id", "1")
+
+        fun writeMetadata(key: String, value: String) {
+            check(writableDatabase.insertWithOnConflict("session_metadata", null, ContentValues().apply {
+                put("key", key)
+                put("value", value)
+            }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+        }
 
         private fun createSessionMetadata(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE IF NOT EXISTS session_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
@@ -1189,8 +1208,9 @@ class SessionStore(context: Context) {
         }
 
         fun clearAll() {
+            writableDatabase.delete(TABLE_SAMPLES,
+                "session_id IS NULL OR session_id NOT IN (SELECT session_id FROM session_checkpoints)", null)
             writableDatabase.delete(TABLE_RECORDS, null, null)
-            writableDatabase.delete(TABLE_SAMPLES, null, null)
         }
 
         private fun jsonToLongList(json: String?): List<Long> {

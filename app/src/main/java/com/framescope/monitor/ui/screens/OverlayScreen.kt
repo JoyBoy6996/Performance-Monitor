@@ -1,4 +1,6 @@
 package com.framescope.monitor.ui.screens
+import com.framescope.monitor.core.liveNumber
+import com.framescope.monitor.core.measurementLabel
 
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -227,8 +229,8 @@ fun OverlayScreen(
                 if (showAllPreviews) {
                     OverlayStyle.entries.forEach { styleOption ->
                         HudPreview(
-                            fpsText = fps.fps.finiteOrNull()?.let { String.format("%.0f", it) } ?: "--",
-                            frameText = fps.frameTimeMs.finiteOrNull()?.let { "${String.format("%.1f", it)} ms" } ?: "",
+                            fpsText = fps.liveNumber(fps.fps, 0) ?: "--",
+                            frameText = fps.liveNumber(fps.frameTimeMs, 1)?.let { "$it ms" } ?: "",
                             cpuText = system.cpuPercent.finiteOrNull()?.let { "CPU ${it.toInt()}%" } ?: "",
                             history = fps.history,
                             style = styleOption.name,
@@ -236,20 +238,21 @@ fun OverlayScreen(
                             showGraph = showGraph,
                             threshold = threshold,
                             label = styleOption.name,
-                            caption = "$styleOption style preview"
+                            caption = fps.measurementLabel()
                         )
                     }
                 } else {
                     HudPreview(
-                        fpsText = fps.fps.finiteOrNull()?.let { String.format("%.0f", it) } ?: "--",
-                        frameText = fps.frameTimeMs.finiteOrNull()?.let { "${String.format("%.1f", it)} ms" } ?: "",
+                        fpsText = fps.liveNumber(fps.fps, 0) ?: "--",
+                        frameText = fps.liveNumber(fps.frameTimeMs, 1)?.let { "$it ms" } ?: "",
                         cpuText = system.cpuPercent.finiteOrNull()?.let { "CPU ${it.toInt()}%" } ?: "",
                         history = fps.history,
                         style = style,
                         rows = previewRows,
                         showGraph = showGraph,
                         threshold = threshold,
-                        label = style
+                        label = style,
+                        caption = fps.measurementLabel()
                     )
                 }
             }
@@ -280,7 +283,7 @@ fun OverlayScreen(
                 }
                 SettingRow(
                     title = "Touch pass-through",
-                    supporting = if (passThrough) "Gameplay receives touches. Turn off to drag or use the overlay."
+                    supporting = if (passThrough) "Lets touches pass through where Android allows it. Turn off to drag or use the overlay."
                         else "The overlay handles touches inside its bounds.",
                     trailing = {
                         Switch(checked = passThrough, onCheckedChange = { settings.overlayClickThrough.value = it },
@@ -579,8 +582,8 @@ private fun overlayRowValue(
     fps: com.framescope.monitor.core.FpsState,
     system: com.framescope.monitor.core.SystemMetrics
 ): String = when (key.uppercase()) {
-    "FPS" -> fps.fps.finiteOrNull()?.let { String.format("%.0f", it) } ?: "--"
-    "FRAME" -> fps.frameTimeMs.finiteOrNull()?.let { "${String.format("%.1f", it)} ms" } ?: "--"
+    "FPS" -> fps.liveNumber(fps.fps, 0) ?: "--"
+    "FRAME" -> fps.liveNumber(fps.frameTimeMs, 1)?.let { "$it ms" } ?: "--"
     "CPU" -> system.cpuPercent.finiteOrNull()?.let { "${it.toInt()}%" } ?: "--"
     "CPUF" -> system.cpuFreqMHz?.let { "$it MHz" } ?: "--"
     "GPU" -> system.gpuFreqMHz?.let { "$it MHz" } ?: system.gpuName?.let { it.take(14) } ?: "--"
@@ -592,6 +595,7 @@ private fun overlayRowValue(
     "POWER" -> system.powerWatts.finiteOrNull()?.let { "${String.format("%.2f", it)} W" } ?: "--"
     "MEM" -> system.ramPercent?.let { "$it%" } ?: "--"
     "REFRESH" -> system.refreshHz.finiteOrNull()?.let { "${it.toInt()} Hz" } ?: "--"
+    "SRC" -> fps.measurementLabel()
     "APP" -> fps.surface?.substringAfterLast('/')?.substringBefore('#') ?: "--"
     else -> "--"
 }

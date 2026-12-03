@@ -1,4 +1,5 @@
 package com.framescope.monitor.ui.screens
+import com.framescope.monitor.core.recordingQuality
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,29 +87,9 @@ fun SessionDetailScreen(
                 }
             }
         ) {
-            session.frameCoverage?.let { coverage ->
-                item {
-                    val percent = if (coverage.recordingNs > 0) {
-                        (100.0 * coverage.coveredNs / coverage.recordingNs).toInt().coerceIn(0, 100)
-                    } else 0
-                    Text(buildString {
-                        append("Presented frame coverage $percent%")
-                        if (coverage.rawTruncated) append(" · Raw intervals truncated")
-                        if (coverage.missingBatches > 0) append(" · ${coverage.missingBatches} batches lost")
-                        if (coverage.discontinuities > 0) append(" · ${coverage.discontinuities} discontinuities")
-                        append("\n1% frame low ")
-                        append(coverage.frameLow1Fps?.let { "%.1f fps".format(it) } ?: "unavailable")
-                    })
-                }
-            }
-            if (session.interrupted || session.sampleHistoryTruncated) {
-                item {
-                    Text(if (session.interrupted) {
-                        "Interrupted recording · Restored from the last saved checkpoint"
-                    } else {
-                        "Long recording · Sample statistics cover the retained window"
-                    })
-                }
+            item {
+                val quality = remember(session) { session.recordingQuality() }
+                Text(quality.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
             }
             item {
                 SceneSessionCards(

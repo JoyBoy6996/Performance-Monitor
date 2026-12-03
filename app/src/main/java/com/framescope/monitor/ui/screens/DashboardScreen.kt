@@ -1,4 +1,6 @@
 package com.framescope.monitor.ui.screens
+import com.framescope.monitor.core.measurementLabel
+import com.framescope.monitor.core.positiveMeasurementText
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,7 +84,6 @@ import com.framescope.monitor.ui.components.StatCell
 import com.framescope.monitor.ui.components.StatusPill
 import com.framescope.monitor.ui.components.TerminalBlock
 import com.framescope.monitor.ui.components.fpsStateColor
-import com.framescope.monitor.ui.components.rememberPulseAlpha
 import com.framescope.monitor.ui.theme.FrameScopePalette
 import com.framescope.monitor.ui.theme.MonoBlock
 import com.framescope.monitor.ui.theme.MonoInline
@@ -96,6 +100,7 @@ fun DashboardScreen(
     bottomPadding: Dp = Space.xl,
     onRequestScreenRecord: () -> Unit = {}
 ) {
+    val saveStatus by container.engine.recordingSaveStatus.collectAsState()
     val fps by container.engine.fps.collectAsState()
     val system by container.engine.system.collectAsState()
     val live by container.engine.live.collectAsState()
@@ -365,6 +370,7 @@ fun DashboardScreen(
             item {
                 SessionPanel(
                     recording = recording,
+                    saveStatus = saveStatus,
                     avgFps = live.avgFps,
                     maxFps = live.maxFps,
                     minFps = live.minFps,
@@ -382,10 +388,6 @@ fun DashboardScreen(
                     onToggleRecording = {
                         if (recording) {
                             container.engine.stopRecordingManually()
-                            val stopIntent = android.content.Intent(context, com.framescope.monitor.recorder.ScreenRecorderService::class.java).apply {
-                                action = com.framescope.monitor.recorder.ScreenRecorderService.ACTION_STOP
-                            }
-                            context.startService(stopIntent)
                         } else {
                             onRequestScreenRecord()
                         }
@@ -506,7 +508,7 @@ private fun HeroPanel(
                 Spacer(Modifier.height(Space.sm))
                 Row(Modifier.fillMaxWidth()) {
                     MiniStat(
-                        label = "1% low",
+                        label = "1% frame low",
                         value = fps.low1PercentFps?.takeIf { readingAvailable }
                             ?.let { String.format("%.0f", it) } ?: "--",
                         unit = "fps",
@@ -514,7 +516,7 @@ private fun HeroPanel(
                         modifier = Modifier.weight(1f)
                     )
                     MiniStat(
-                        label = "5% low",
+                        label = "5% frame low",
                         value = fps.low5PercentFps?.takeIf { readingAvailable }
                             ?.let { String.format("%.0f", it) } ?: "--",
                         unit = "fps",
@@ -544,7 +546,7 @@ private fun HeroPanel(
                 // without these cannot be judged.
                 InfoRow(
                     label = "Source",
-                    value = if (readingAvailable) fps.source else "--",
+                    value = fps.measurementLabel(),
                     valueColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 InfoRow(
@@ -1078,6 +1080,7 @@ private fun HistoryPanel(fps: FpsState, series: List<Float>, layer: String?, thr
 @Composable
 private fun SessionPanel(
     recording: Boolean,
+    saveStatus: com.framescope.monitor.metrics.RecordingSaveStatus,
     avgFps: Float,
     maxFps: Float,
     minFps: Float,
@@ -1094,7 +1097,6 @@ private fun SessionPanel(
     threshold: Int,
     onToggleRecording: () -> Unit
 ) {
-    val dotAlpha = rememberPulseAlpha(durationMs = 900)
 
     Panel {
         Row(
@@ -1102,18 +1104,19 @@ private fun SessionPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(end = Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 if (recording) {
                     Box(
                         Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.status.critical.copy(alpha = dotAlpha))
+                            .background(MaterialTheme.status.critical)
                     )
                     Spacer(Modifier.width(Space.sm))
                 }
                 Text(
-                    text = if (recording) "Recording" else "Ready to record",
+                    text = if (recording) "Recording" else saveStatus.label ?: "Ready to record",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1149,7 +1152,7 @@ private fun SessionPanel(
         Spacer(Modifier.height(Space.sm))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        if (totalFrames == 0) {
+        if (avgFps <= 0f) {
             Text(
                 text = "Averages, lows and jank appear once the recording has samples.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -1182,19 +1185,19 @@ private fun SessionPanel(
             Row(Modifier.padding(top = Space.md)) {
                 StatCell(
                     label = "1% sample low",
-                    value = String.format("%.1f", low1),
+                    value = positiveMeasurementText(low1, 1) ?: "—",
                     accent = MaterialTheme.status.warn,
                     modifier = Modifier.weight(1f).padding(end = Space.sm)
                 )
                 StatCell(
                     label = "5% sample low",
-                    value = String.format("%.1f", low5),
+                    value = positiveMeasurementText(low5, 1) ?: "—",
                     accent = MaterialTheme.status.warn,
                     modifier = Modifier.weight(1f).padding(horizontal = Space.sm)
                 )
                 StatCell(
                     label = "Jank",
-                    value = "$jankFrames / $totalFrames",
+                    value = if (totalFrames > 0) "$jankFrames / $totalFrames" else "—",
                     accent = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f).padding(start = Space.sm)
                 )

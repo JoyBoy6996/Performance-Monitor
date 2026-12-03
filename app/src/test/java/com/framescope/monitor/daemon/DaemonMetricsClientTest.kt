@@ -60,6 +60,36 @@ class DaemonMetricsClientTest {
         }
     }
 
+    @Test
+    fun `idle server stops probing and a new subscription resumes without another collector`() {
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        val port = java.net.ServerSocket(0, 1, loopback).use { it.localPort }
+        val polls = java.util.concurrent.atomic.AtomicInteger()
+        val closes = java.util.concurrent.atomic.AtomicInteger()
+        val server = DaemonServer(port, "token", telemetry = object : TelemetrySource {
+            override fun collect(): DaemonFrame = DaemonFrame(timestampMs = polls.incrementAndGet().toLong())
+            override fun close() { closes.incrementAndGet() }
+        }, intervalMs = 25)
+        val client = DaemonMetricsClient()
+        server.start()
+        try {
+            assertEquals(0, polls.get())
+            client.start(port, "token")
+            client.start(port, "token")
+            assertTrue(waitFor { client.frame.value != null })
+            client.stop()
+            assertTrue(waitFor { closes.get() == 1 })
+            val idleCount = polls.get()
+            assertEquals(null, client.frame.value)
+            client.start(port, "token")
+            assertTrue(waitFor { client.frame.value != null && polls.get() > idleCount })
+            assertEquals(1, closes.get())
+        } finally {
+            client.stop()
+            server.stop()
+        }
+    }
+
     private fun waitFor(condition: () -> Boolean): Boolean {
         repeat(60) {
             if (condition()) return true

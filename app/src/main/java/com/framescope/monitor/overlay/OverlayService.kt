@@ -1,5 +1,6 @@
 package com.framescope.monitor.overlay
 
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,11 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.hardware.input.InputManager
+import android.view.WindowInsets
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -73,6 +79,12 @@ class OverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var windowManager: WindowManager
     private var root: LinearLayout? = null
+    private val overlayPermissionListener = AppOpsManager.OnOpChangedListener { _, _ ->
+        recStatusHandler.post { if (!Settings.canDrawOverlays(this)) stopOverlayForPermission() }
+    }
+    private class ClickableOverlayLayout(context: Context) : LinearLayout(context) {
+        override fun performClick(): Boolean = super.performClick()
+    }
     private var params: WindowManager.LayoutParams? = null
 
     private var fpsText: TextView? = null
@@ -98,7 +110,6 @@ class OverlayService : Service() {
 
     private var currentStyle = OverlayStyle.CLASSIC
     private var currentScale = 1.0f
-    private var currentOpacity = 0.88f
     private var currentRows = ""
     private var showGraph = true
     private var graphHeight = 54
@@ -129,6 +140,9 @@ class OverlayService : Service() {
             return
         }
 
+        getSystemService(AppOpsManager::class.java).startWatchingMode(
+            AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayPermissionListener
+        )
         buildOverlay()
         if (root == null) {
             stopSelf()
@@ -152,6 +166,8 @@ class OverlayService : Service() {
         recStatusRunnable?.let { recStatusHandler.removeCallbacks(it) }
         recStatusRunnable = null
         scope.cancel()
+        getSystemService(AppOpsManager::class.java).stopWatchingMode(overlayPermissionListener)
+        recStatusHandler.removeCallbacksAndMessages(null)
         removeOverlay()
         // The system may have killed the service, or the user may have revoked
         // the permission. The controller's own stop path already cleared the
@@ -162,34 +178,70 @@ class OverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun removeOverlay() {
-        root?.let { view ->
-            runCatching { windowManager.removeView(view) }
-        }
-        root = null
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (root != null) buildOverlay()
     }
 
-    /**
-     * Asks the system for the two exemptions the overlay needs.
-     *
-     * The Settings app hides overlays it does not trust, and a privileged shell
-     * can switch that off. Without it the overlay disappears the moment the
-     * user opens the Settings app, which is where the overlay permission is.
-     */
-    private fun grantOverlayExemptions(app: FrameScopeApp) {
-        val pkg = applicationContext.packageName
-        app.container.scope.launch(Dispatchers.IO) {
-            runCatching {
-                app.container.hub.execOrNull(
-                    "cmd appops set $pkg HIDE_OVERLAY_WINDOWS allow",
-                    4_000
-                )
-                app.container.hub.execOrNull(
-                    "cmd appops set $pkg SYSTEM_ALERT_WINDOW allow",
-                    4_000
-                )
-            }
+    private fun stopOverlayForPermission() {
+        removeOverlay()
+        (applicationContext as? FrameScopeApp)?.container?.overlay?.serviceStopped()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun removeOverlay() {
+        root?.let { view -> runCatching { windowManager.removeViewImmediate(view) } }
+        root = null
+        params = null
+        fpsText = null
+        unitText = null
+        frameText = null
+        recText = null
+        pillBackground = null
+        titleText = null
+        graphView = null
+        rowViews.clear()
+        rowLabels.clear()
+        dragging = false
+    }
+
+    private fun fitInsetTypes(): Int = if (Build.VERSION.SDK_INT >= 30) {
+        WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
+            WindowInsets.Type.mandatorySystemGestures()
+    } else 0
+
+    private fun usableSize(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = windowManager.currentWindowMetrics
+            val inset = metrics.windowInsets.getInsetsIgnoringVisibility(fitInsetTypes())
+            return (metrics.bounds.width() - inset.left - inset.right).coerceAtLeast(1) to
+                (metrics.bounds.height() - inset.top - inset.bottom).coerceAtLeast(1)
         }
+        val size = android.graphics.Point()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getSize(size)
+        return size.x.coerceAtLeast(1) to size.y.coerceAtLeast(1)
+    }
+
+    private fun applyWindowPolicy(layout: LinearLayout, lp: WindowManager.LayoutParams, settings: AppSettings) {
+        val passive = settings.overlayClickThrough.value
+        val limit = if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
+        } else 1f
+        lp.flags = overlayWindowFlags(passive)
+        lp.alpha = overlayWindowOpacity(settings.overlayOpacity.value, passive, limit)
+        layout.isClickable = !passive && (currentStyle != OverlayStyle.PILL || settings.overlayPillTapToRecord.value)
+        layout.importantForAccessibility = if (passive) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            else View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        if (layout.isClickable) {
+            val action = if (currentStyle == OverlayStyle.PILL) "Start or stop recording" else "Expand or collapse metrics"
+            ViewCompat.replaceAccessibilityAction(layout, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                action) { _, _ -> layout.performClick() }
+        } else {
+            ViewCompat.removeAccessibilityAction(layout, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK.id)
+        }
+        if (passive) dragging = false
     }
 
     private fun buildOverlay() {
@@ -200,21 +252,18 @@ class OverlayService : Service() {
         // user revoked the overlay while a view was attached, the early return
         // below used to leave that view on the screen with no live references.
         removeOverlay()
-        if (!Settings.canDrawOverlays(this)) return
+        if (!Settings.canDrawOverlays(this)) {
+            stopOverlayForPermission()
+            return
+        }
 
         val app = applicationContext as? FrameScopeApp ?: return
         val settings = app.container.settings
-
-        grantOverlayExemptions(app)
 
         currentStyle = runCatching {
             OverlayStyle.valueOf(settings.overlayStyle.value)
         }.getOrDefault(OverlayStyle.CLASSIC)
         currentScale = settings.overlayScale.value.coerceIn(0.7f, 1.6f)
-        // Android does not let a window that covers more than this much of the
-        // screen pass touches through, so the Settings app and its permission
-        // dialogs would stop working with the overlay on top of them.
-        currentOpacity = settings.overlayOpacity.value.coerceIn(0.3f, MAX_OVERLAY_OPACITY)
         currentRows = settings.overlayRows.value
         showGraph = settings.overlayShowGraph.value
         graphHeight = settings.overlayGraphHeight.value
@@ -250,13 +299,12 @@ class OverlayService : Service() {
             OverlayStyle.RTSS -> 116f
         }
         val wanted = OverlayViews.dp(this, styleWidth * currentScale)
-        val max = (resources.displayMetrics.widthPixels - OverlayViews.dp(this, 12f))
-            .coerceAtLeast(OverlayViews.dp(this, 80f))
+        val max = usableSize().first
         return wanted.coerceAtMost(max)
     }
 
     private fun buildPill(settings: AppSettings) {
-        val layout = LinearLayout(this).apply {
+        val layout = ClickableOverlayLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             val padH = OverlayViews.dp(this@OverlayService, 12f * currentScale)
@@ -302,7 +350,7 @@ class OverlayService : Service() {
     }
 
     private fun buildRtss(settings: AppSettings) {
-        val layout = LinearLayout(this).apply {
+        val layout = ClickableOverlayLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = OverlayViews.dp(this@OverlayService, 8f * currentScale)
             setPadding(pad, pad, pad, pad)
@@ -340,7 +388,7 @@ class OverlayService : Service() {
     }
 
     private fun buildStandard(settings: AppSettings) {
-        val layout = LinearLayout(this).apply {
+        val layout = ClickableOverlayLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = OverlayViews.dp(this@OverlayService, 10f * currentScale)
             setPadding(pad, pad, pad, pad)
@@ -423,45 +471,45 @@ class OverlayService : Service() {
     }
 
     private fun attachTouchAndWindow(layout: LinearLayout, settings: AppSettings) {
-        val dm = resources.displayMetrics
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-
-        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        // A Pill that records on tap must stay touchable. Other styles, and a
-        // Pill with the feature switched off, still honour pass-through.
-        val pillTapEnabled = currentStyle == OverlayStyle.PILL &&
-            settings.overlayPillTapToRecord.value
-        if (settings.overlayClickThrough.value && !pillTapEnabled) {
-            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        layout.isClickable = true
+        val (availableWidth, availableHeight) = usableSize()
+        val windowWidth = overlayWidthPx()
         layout.setOnClickListener { handleOverlayTap(settings) }
-
-        val windowWidth = if (currentStyle == OverlayStyle.PILL) {
-            WindowManager.LayoutParams.WRAP_CONTENT
-        } else overlayWidthPx()
+        layout.measure(View.MeasureSpec.makeMeasureSpec(windowWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(availableHeight, View.MeasureSpec.AT_MOST))
         val lp = WindowManager.LayoutParams(
             windowWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            type,
-            flags,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            overlayWindowFlags(settings.overlayClickThrough.value),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (settings.overlayX.value * dm.widthPixels).toInt().coerceIn(0, dm.widthPixels)
-            y = (settings.overlayY.value * dm.heightPixels).toInt().coerceIn(0, dm.heightPixels)
-            alpha = currentOpacity
+            if (Build.VERSION.SDK_INT >= 30) {
+                setFitInsetsTypes(fitInsetTypes())
+                setFitInsetsIgnoringVisibility(true)
+            }
+            x = savedOverlayOffset(settings.overlayX.value, availableWidth, windowWidth)
+            y = savedOverlayOffset(settings.overlayY.value, availableHeight, layout.measuredHeight)
         }
         params = lp
+        applyWindowPolicy(layout, lp, settings)
+        layout.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (root === layout && !dragging) {
+                val (width, height) = usableSize()
+                val x = clampOverlayOffset(lp.x, width, layout.width)
+                val y = clampOverlayOffset(lp.y, height, layout.height)
+                if (x != lp.x || y != lp.y) {
+                    lp.x = x
+                    lp.y = y
+                    runCatching { windowManager.updateViewLayout(layout, lp) }
+                }
+            }
+        }
 
         val touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
         layout.setOnTouchListener { v, event ->
-            when (event.action) {
+            if (settings.overlayClickThrough.value) return@setOnTouchListener false
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragStartX = event.rawX
                     dragStartY = event.rawY
@@ -477,20 +525,19 @@ class OverlayService : Service() {
                         dragging = true
                     }
                     if (dragging) {
-                        val viewW = layout.width.takeIf { it > 0 } ?: OverlayViews.dp(this, 120f)
-                        val viewH = layout.height.takeIf { it > 0 } ?: OverlayViews.dp(this, 40f)
-                        val maxX = (dm.widthPixels - viewW).coerceAtLeast(0)
-                        val maxY = (dm.heightPixels - viewH).coerceAtLeast(0)
-                        lp.x = (startX + dx).toInt().coerceIn(0, maxX)
-                        lp.y = (startY + dy).toInt().coerceIn(0, maxY)
+                        val (width, height) = usableSize()
+                        lp.x = clampOverlayOffset((startX + if (layout.layoutDirection == View.LAYOUT_DIRECTION_RTL) -dx else dx).toInt(), width, layout.width)
+                        lp.y = clampOverlayOffset((startY + dy).toInt(), height, layout.height)
                         runCatching { windowManager.updateViewLayout(layout, lp) }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (dragging) {
-                        settings.overlayX.value = (lp.x.toFloat() / dm.widthPixels).coerceIn(0f, 1f)
-                        settings.overlayY.value = (lp.y.toFloat() / dm.heightPixels).coerceIn(0f, 1f)
+                        val (width, height) = usableSize()
+                        settings.overlayX.value = (lp.x.toFloat() / width).coerceIn(0f, 1f)
+                        settings.overlayY.value = (lp.y.toFloat() / height).coerceIn(0f, 1f)
+                        dragging = false
                     } else {
                         // Only a real tap reaches here. A drag has already moved
                         // the window and must never toggle a recording.
@@ -498,6 +545,7 @@ class OverlayService : Service() {
                     }
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> { dragging = false; true }
                 else -> false
             }
         }
@@ -603,8 +651,10 @@ class OverlayService : Service() {
                 settings.overlayScale.flow
             ) { style, rows, scale ->
                 Triple(style, rows, scale)
-            }.collect {
-                buildOverlay()
+            }.collect { (style, rows, scale) ->
+                if (style != currentStyle.name || rows != currentRows || scale.coerceIn(0.7f, 1.6f) != currentScale) {
+                    buildOverlay()
+                }
             }
         }
 
@@ -633,18 +683,13 @@ class OverlayService : Service() {
     private fun restyleOverlay(settings: AppSettings) {
         val rootLayout = root ?: return
         val lp = params ?: return
-        currentOpacity = settings.overlayOpacity.value.coerceIn(0.3f, MAX_OVERLAY_OPACITY)
+        if (!Settings.canDrawOverlays(this)) {
+            stopOverlayForPermission()
+            return
+        }
         showGraph = settings.overlayShowGraph.value
         graphHeight = settings.overlayGraphHeight.value
-
-        lp.alpha = currentOpacity
-        val pillTapEnabled = currentStyle == OverlayStyle.PILL &&
-            settings.overlayPillTapToRecord.value
-        if (settings.overlayClickThrough.value && !pillTapEnabled) {
-            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        } else {
-            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        }
+        applyWindowPolicy(rootLayout, lp, settings)
 
         graphView?.let { gv ->
             gv.visibility = if (showGraph && expanded) View.VISIBLE else View.GONE
@@ -774,14 +819,6 @@ class OverlayService : Service() {
     companion object {
         const val ACTION_STOP = "com.framescope.monitor.overlay.STOP"
 
-        /**
-         * The most the overlay may cover.
-         *
-         * Android refuses to pass touches through a window that hides more than
-         * this much of the screen, so anything above it would block the
-         * Settings app and its permission dialogs.
-         */
-        private const val MAX_OVERLAY_OPACITY = 0.8f
         private const val REC_STATUS_MS = 1_500L
         private const val CHANNEL_ID = "framescope_overlay_channel"
         private const val NOTIFICATION_ID = 4040

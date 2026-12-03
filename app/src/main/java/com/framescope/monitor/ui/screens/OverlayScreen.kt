@@ -34,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +96,7 @@ fun OverlayScreen(
     val scale by settings.overlayScale.flow.collectAsState()
     val showGraph by settings.overlayShowGraph.flow.collectAsState()
     val graphHeight by settings.overlayGraphHeight.flow.collectAsState()
+    val passThrough by settings.overlayClickThrough.flow.collectAsState()
     val pillTapToRecord by settings.overlayPillTapToRecord.flow.collectAsState()
     val threshold = settings.fpsThreshold.flow.collectAsState().value
     val previewRows = rows.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -275,16 +278,24 @@ fun OverlayScreen(
                         modifier = Modifier.padding(top = Space.md)
                     )
                 }
+                SettingRow(
+                    title = "Touch pass-through",
+                    supporting = if (passThrough) "Gameplay receives touches. Turn off to drag or use the overlay."
+                        else "The overlay handles touches inside its bounds.",
+                    trailing = {
+                        Switch(checked = passThrough, onCheckedChange = { settings.overlayClickThrough.value = it },
+                            modifier = Modifier.semantics { contentDescription = "Touch pass-through" })
+                    }
+                )
                 if (style.equals("PILL", ignoreCase = true)) {
                     Spacer(Modifier.height(Space.md))
                     SettingRow(
                         title = "Tap pill to record",
-                        supporting = "Scene-style control: tap starts, tap again stops. " +
-                            "Red while recording, green when stopped. The pill stays " +
-                            "touchable even if click-through is on.",
+                        supporting = "Available in interactive mode. Tap once to start recording and again to stop.",
                         trailing = {
                             Switch(
                                 checked = pillTapToRecord,
+                                enabled = !passThrough,
                                 onCheckedChange = { settings.overlayPillTapToRecord.value = it }
                             )
                         }

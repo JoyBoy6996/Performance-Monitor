@@ -340,7 +340,7 @@ fun CompareScreen(
                 )
                 ComparisonLegend(a = a, b = b)
                 Spacer(Modifier.height(Space.sm))
-                val charts = remember(a, b, threshold) { comparisonCharts(a, b, threshold) }
+                val charts = comparisonCharts(a, b, threshold)
                 LinkedChartGroup(charts = charts, chartHeight = 140.dp)
             }
         }
@@ -572,42 +572,44 @@ private fun comparisonCharts(
 ): List<LinkedChart> {
     val runA = RunAColor
     val runB = RunBColor
-    val charts = mutableListOf<LinkedChart>()
+    return remember(a, b, threshold, runA, runB) {
+        val charts = mutableListOf<LinkedChart>()
 
-    fun pair(
-        title: String,
-        unit: String,
-        first: List<Float>,
-        second: List<Float>,
-        min: Float? = null,
-        max: Float? = null,
-        target: Float? = null
-    ) {
-        val firstPoints = chartPoints(first, a.seriesTimesMs)
-        val secondPoints = chartPoints(second, b.seriesTimesMs)
-        if (firstPoints.size < 2 || secondPoints.size < 2) return
-        charts += LinkedChart(
-            title = title,
-            series = listOf(
-                ChartSeries("A", unit, runA, firstPoints, min = min, max = max),
-                ChartSeries("B", unit, runB, secondPoints, min = min, max = max)
-            ),
-            target = target
+        fun pair(
+            title: String,
+            unit: String,
+            first: List<Float>,
+            second: List<Float>,
+            min: Float? = null,
+            max: Float? = null,
+            target: Float? = null
+        ) {
+            val firstPoints = chartPoints(first, a.seriesTimesMs)
+            val secondPoints = chartPoints(second, b.seriesTimesMs)
+            if (firstPoints.size < 2 || secondPoints.size < 2) return
+            charts += LinkedChart(
+                title = title,
+                series = listOf(
+                    ChartSeries("A", unit, runA, firstPoints, min = min, max = max),
+                    ChartSeries("B", unit, runB, secondPoints, min = min, max = max)
+                ),
+                target = target
+            )
+        }
+
+        pair("Frame rate", "fps", a.fpsSeries, b.fpsSeries, min = 0f, target = threshold.toFloat())
+        pair("Frame time", "ms", a.frameTimeSeries, b.frameTimeSeries, min = 0f)
+        pair("CPU", "%", a.cpuSeries, b.cpuSeries, min = 0f, max = 100f)
+        pair("GPU", "%", a.gpuPercentSeries, b.gpuPercentSeries, min = 0f, max = 100f)
+        pair(
+            "Temperature",
+            "°C",
+            a.socTempSeries.ifEmpty { a.tempSeries },
+            b.socTempSeries.ifEmpty { b.tempSeries }
         )
+        pair("Battery", "%", a.batterySeries, b.batterySeries, min = 0f, max = 100f)
+        charts
     }
-
-    pair("Frame rate", "fps", a.fpsSeries, b.fpsSeries, min = 0f, target = threshold.toFloat())
-    pair("Frame time", "ms", a.frameTimeSeries, b.frameTimeSeries, min = 0f)
-    pair("CPU", "%", a.cpuSeries, b.cpuSeries, min = 0f, max = 100f)
-    pair("GPU", "%", a.gpuPercentSeries, b.gpuPercentSeries, min = 0f, max = 100f)
-    pair(
-        "Temperature",
-        "°C",
-        a.socTempSeries.ifEmpty { a.tempSeries },
-        b.socTempSeries.ifEmpty { b.tempSeries }
-    )
-    pair("Battery", "%", a.batterySeries, b.batterySeries, min = 0f, max = 100f)
-    return charts
 }
 
 /**

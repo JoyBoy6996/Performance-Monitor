@@ -2,6 +2,8 @@ package com.framescope.monitor.daemon
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -9,6 +11,14 @@ import org.robolectric.RobolectricTestRunner
 /** The shell stream has to survive a round trip without inventing values. */
 @RunWith(RobolectricTestRunner::class)
 class DaemonProtocolTest {
+
+    @Test fun onlyAttributedDaemonFramesQualifyAsPresentedFps() {
+        val legacy = DaemonFrame(1, foregroundPackage = "game", fps = 60f)
+        assertFalse(legacy.hasPresentedFpsProvenance())
+        val presented = legacy.copy(producerId = "producer", sequence = 1, layer = "surface", presentationEndNs = 100)
+        assertTrue(presented.hasPresentedFpsProvenance())
+        assertFalse(presented.copy(presentationEndNs = 0).hasPresentedFpsProvenance())
+    }
 
     @Test
     fun `a full frame survives the round trip`() {

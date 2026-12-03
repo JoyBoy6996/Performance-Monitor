@@ -134,6 +134,13 @@ private fun JSONArray?.toSegments(): List<SessionSegment> {
  * Persists recorded sessions and per-interval samples using an internal SQLite database,
  * with JSON backup support for easy export and sharing.
  */
+data class SessionImportCounts(
+    val inserted: Int = 0,
+    val replaced: Int = 0,
+    val duplicates: Int = 0,
+    val retentionPruned: Int = 0
+)
+
 class SessionStore(context: Context) {
 
     private val appContext = context.applicationContext
@@ -315,19 +322,39 @@ class SessionStore(context: Context) {
         }
     }
 
-    @Synchronized
-    fun importRecords(records: List<SessionRecord>): kotlinx.coroutines.Deferred<Unit> {
-        return enqueueWrite {
-            val database = dbHelper.writableDatabase
-            database.beginTransaction()
-            try {
-                records.forEach(dbHelper::insertRecord)
-                database.setTransactionSuccessful()
-            } finally {
-                database.endTransaction()
+    internal fun importRecords(records: List<SessionRecord>) = enqueueWrite {
+        val result = dbHelper.transaction {
+            val existing = dbHelper.getAllRecords(MAX_RECORDS)
+            val visibleById = existing.associateBy { it.id }
+            var freeSlots = (MAX_RECORDS - existing.size).coerceAtLeast(0)
+            var inserted = 0
+            var replaced = 0
+            var duplicates = 0
+            var pruned = 0
+            val seen = mutableSetOf<String>()
+            // First valid entry owns its ID. Consider new IDs newest-first for retention.
+            val unique = records.filter { record ->
+                seen.add(record.id).also { if (!it) duplicates++ }
+            }.sortedWith(compareByDescending<SessionRecord> { it.startedAt }.thenBy { it.id })
+            for (record in unique) {
+                val previous = visibleById[record.id] ?: dbHelper.getAllRecords(id = record.id).firstOrNull()
+                if (previous != null && toJson(previous) == toJson(record)) {
+                    duplicates++
+                } else if (previous != null) {
+                    dbHelper.insertRecord(record)
+                    replaced++
+                } else if (freeSlots > 0) {
+                    dbHelper.insertRecord(record)
+                    inserted++
+                    freeSlots--
+                } else {
+                    pruned++
+                }
             }
-            _sessions.value = dbHelper.getAllRecords().take(MAX_RECORDS)
+            SessionImportCounts(inserted, replaced, duplicates, pruned)
         }
+        _sessions.value = dbHelper.getAllRecords(MAX_RECORDS)
+        result
     }
 
     @Synchronized
@@ -945,13 +972,13 @@ class SessionStore(context: Context) {
             writableDatabase.update(TABLE_RECORDS, cv, "id = ?", arrayOf(id))
         }
 
-        fun getAllRecords(limit: Int? = null): List<SessionRecord> {
+        fun getAllRecords(limit: Int? = null, id: String? = null): List<SessionRecord> {
             val list = ArrayList<SessionRecord>()
             val cursor = readableDatabase.query(
                 TABLE_RECORDS,
                 null,
-                null,
-                null,
+                id?.let { "id = ?" },
+                id?.let { arrayOf(it) },
                 null,
                 null,
                 "started_at DESC, id ASC",

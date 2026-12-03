@@ -180,7 +180,7 @@ class AppSettings(context: Context) {
             }
         }
         return {
-            editor.apply()
+            check(editor.commit()) { "Settings could not be saved" }
             refresh()
         }
     }

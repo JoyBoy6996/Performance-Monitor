@@ -2,6 +2,7 @@ package com.framescope.monitor.core
 
 import android.content.Context
 import com.framescope.monitor.metrics.SessionStore
+import com.framescope.monitor.metrics.SessionImportCounts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,25 +33,43 @@ object Backup {
         return file
     }
 
+    enum class SettingsRestore { ABSENT, APPLIED, FAILED }
+
+    data class RestoreResult(
+        val parsed: Int,
+        val rejected: Int,
+        val committed: SessionImportCounts,
+        val settings: SettingsRestore
+    )
+
     /**
-     * Restores a backup. Sessions that already exist are replaced, new ones are added.
-     * Returns the number of sessions that were restored.
+     * Parsed counts valid entries, including duplicate IDs. Only committed inserts and
+     * replacements modify SQLite. Retention prunes incoming rows without deleting history.
      */
-    suspend fun import(text: String, store: SessionStore, settings: AppSettings): Int {
+    suspend fun import(text: String, store: SessionStore, settings: AppSettings): RestoreResult {
         val payload = JSONObject(text)
-        val applySettings = payload.optJSONObject("settings")?.let(settings::prepareImport)
-        val sessions = payload.optJSONArray("sessions")
-        var restored = 0
-        if (sessions != null) {
-            val records = (0 until sessions.length()).mapNotNull { index ->
-                runCatching {
-                    store.recordFromJson(sessions.getJSONObject(index).toString())
-                }.getOrNull()
-            }
-            store.importRecords(records).await()
-            restored = records.size
+        if (payload.has("version")) {
+            val version = payload.opt("version")
+            require(version is Number && version.toDouble() == VERSION.toDouble()) { "Unsupported backup version" }
         }
-        applySettings?.invoke()
-        return restored
+        require(payload.has("sessions") || payload.has("settings")) { "Invalid backup format" }
+        val sessions = if (payload.has("sessions")) {
+            requireNotNull(payload.optJSONArray("sessions")) { "Invalid session list" }
+        } else JSONArray()
+        val preferences = if (payload.has("settings")) {
+            requireNotNull(payload.optJSONObject("settings")) { "Invalid settings format" }
+        } else null
+        val applySettings = preferences?.let { runCatching { settings.prepareImport(it) }.getOrNull() }
+        val records = (0 until sessions.length()).mapNotNull { index ->
+            runCatching { store.recordFromJson(sessions.getJSONObject(index).toString()) }.getOrNull()
+        }
+        val committed = if (records.isEmpty()) SessionImportCounts() else store.importRecords(records).await()
+        val settingsResult = when {
+            preferences == null -> SettingsRestore.ABSENT
+            applySettings == null -> SettingsRestore.FAILED
+            runCatching { applySettings() }.isSuccess -> SettingsRestore.APPLIED
+            else -> SettingsRestore.FAILED
+        }
+        return RestoreResult(records.size, sessions.length() - records.size, committed, settingsResult)
     }
 }

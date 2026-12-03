@@ -134,6 +134,13 @@ private fun JSONArray?.toSegments(): List<SessionSegment> {
  * Persists recorded sessions and per-interval samples using an internal SQLite database,
  * with JSON backup support for easy export and sharing.
  */
+data class SessionImportCounts(
+    val inserted: Int = 0,
+    val replaced: Int = 0,
+    val duplicates: Int = 0,
+    val retentionPruned: Int = 0
+)
+
 class SessionStore(context: Context) {
 
     private val appContext = context.applicationContext
@@ -144,7 +151,7 @@ class SessionStore(context: Context) {
     private var pendingWrite: kotlinx.coroutines.Job? = null
 
     @Synchronized
-    private fun enqueueWrite(block: () -> Unit): kotlinx.coroutines.Deferred<Unit> {
+    private fun <T> enqueueWrite(block: () -> T): kotlinx.coroutines.Deferred<T> {
         val previous = pendingWrite
         val result = ioScope.async {
             previous?.join()
@@ -170,27 +177,51 @@ class SessionStore(context: Context) {
 
     @Synchronized
     private fun load() {
-        // Read from SQLite database with safety
-        val dbRecords = runCatching { dbHelper.getAllRecords() }.getOrElse {
+        val records = runCatching {
+            migrateLegacy()
+            recoverInterruptedSessions()
+            dbHelper.getAllRecords(MAX_RECORDS)
+        }.getOrElse {
             android.util.Log.e("SessionStore", "Could not load session history", it)
-            return
+            runCatching { dbHelper.getAllRecords(MAX_RECORDS) }.getOrDefault(emptyList())
         }
-        if (dbRecords.isNotEmpty()) {
-            _sessions.value = dbRecords.take(MAX_RECORDS)
-            return
-        }
+        _sessions.value = records.take(MAX_RECORDS)
+    }
 
-        // Migration: check legacy JSON files if DB is empty
-        val files = dir.listFiles { f -> f.extension == "json" } ?: emptyArray()
-        val jsonRecords = files.mapNotNull { runCatching { fromJson(it.readText()) }.getOrNull() }
-            .filter { it.totalFrames > 0 }
-            .sortedByDescending { it.startedAt }
-
-        if (jsonRecords.isNotEmpty()) {
-            _sessions.value = jsonRecords.take(MAX_RECORDS)
-            enqueueWrite {
-                jsonRecords.forEach { runCatching { dbHelper.insertRecord(it) } }
+    private fun migrateLegacy() {
+        val db = dbHelper.writableDatabase
+        dbHelper.transaction {
+            if (dbHelper.legacyMigrationDone()) return@transaction
+            val previousIds = dbHelper.getAllRecords().mapTo(mutableSetOf()) { it.id }
+            val files = checkNotNull(dir.listFiles { file -> file.extension == "json" }) {
+                "Legacy sessions directory could not be read"
             }
+            val imported = mutableMapOf<String, SessionRecord>()
+            var malformed = 0
+            for (file in files.sortedBy { it.name }) {
+                val text = file.readText()
+                val record = runCatching { fromJson(text) }.getOrNull()
+                if (record == null) {
+                    malformed++
+                } else if (previousIds.add(record.id)) {
+                    dbHelper.insertRecord(record)
+                    imported[record.id] = record
+                }
+            }
+            val verified = dbHelper.getAllRecords().associateBy { it.id }
+            check(verified.keys == previousIds) { "Legacy session IDs did not verify" }
+            for ((id, record) in imported) {
+                val saved = checkNotNull(verified[id])
+                check(saved.startedAt == record.startedAt && saved.durationMs == record.durationMs &&
+                    saved.appPackage == record.appPackage && saved.fpsSeries == record.fpsSeries &&
+                    saved.frameIntervalsNs == record.frameIntervalsNs && saved.frameCoverage == record.frameCoverage) {
+                    "Legacy session payload did not verify"
+                }
+            }
+            db.insertOrThrow("session_metadata", null, ContentValues().apply {
+                put("key", "legacy_json_migrated")
+                put("value", "imported=${imported.size};malformed=$malformed")
+            })
         }
     }
 
@@ -201,17 +232,75 @@ class SessionStore(context: Context) {
             synchronized(this@SessionStore) {
                 _sessions.value = (listOf(record) + _sessions.value.filterNot { it.id == record.id }).take(MAX_RECORDS)
             }
-            runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
-            runCatching { pruneRecords() }
         }
     }
 
-    @Synchronized
-    fun addSamples(samples: List<SessionSample>) {
-        if (samples.isEmpty()) return
-        enqueueWrite {
-            runCatching { dbHelper.insertSamples(samples) }
+    internal fun checkpoint(batch: SessionCheckpoint) = enqueueWrite {
+        dbHelper.transaction { dbHelper.writeCheckpoint(batch) }
+    }
+
+    internal fun finalizeRecording(record: SessionRecord, batch: SessionCheckpoint) = enqueueWrite {
+        dbHelper.transaction {
+            dbHelper.writeCheckpoint(batch)
+            dbHelper.insertRecord(record)
+            dbHelper.removeCheckpoint(record.id)
         }
+        _sessions.value = dbHelper.getAllRecords(MAX_RECORDS)
+    }
+
+    internal fun discardEmptyCheckpoint(id: String) = enqueueWrite {
+        dbHelper.transaction { dbHelper.removeCheckpoint(id) }
+    }
+
+    private fun recoverInterruptedSessions() {
+        dbHelper.transaction {
+            for (row in dbHelper.checkpointRows()) {
+                if (!dbHelper.hasRecord(row.getString("id"))) {
+                    val recovered = recoverRecord(row)
+                    dbHelper.insertRecord(recovered)
+                }
+                dbHelper.removeCheckpoint(row.getString("id"))
+            }
+        }
+    }
+
+    private fun recoverRecord(row: JSONObject): SessionRecord {
+        val id = row.getString("id")
+        val readings = dbHelper.recoverySamples(id)
+        val fps = readings.map { it.fps }
+        val intervals = dbHelper.checkpointIntervals(id)
+        val coverage = row.optJSONObject("coverage")?.toFrameCoverage()?.copy(frameLow1Fps = null)
+        val segments = ArrayList<SessionSegment>()
+        var start = 0
+        while (start < readings.size) {
+            val first = readings[start]
+            var end = start + 1
+            while (end < readings.size && readings[end].measuredPackage == first.measuredPackage &&
+                readings[end].source == first.source && readings[end].timestamp - readings[end - 1].timestamp <= SESSION_GAP_THRESHOLD_MS) end++
+            val window = readings.subList(start, end)
+            segments.add(SessionSegment(first.measuredPackage.orEmpty(), first.source.orEmpty(),
+                first.timestamp, window.last().timestamp, 0, window.map { it.fps }.average().toFloat()))
+            start = end
+        }
+        val record = fromJson(row.toString())
+        return record.copy(
+            interrupted = true,
+            sampleHistoryTruncated = row.optBoolean("sampleHistoryTruncated") || dbHelper.sampleCount(id) > readings.size,
+            durationMs = row.optLong("durationMs"),
+            avgFps = fps.takeIf { it.isNotEmpty() }?.average()?.toFloat() ?: 0f,
+            maxFps = fps.maxOrNull() ?: 0f,
+            minFps = fps.minOrNull() ?: 0f,
+            low1Percent = lowPercentOf(fps, 1) ?: 0f,
+            low5Percent = lowPercentOf(fps, 5) ?: 0f,
+            fpsSeries = fps,
+            seriesTimesMs = readings.map { it.timestamp },
+            avgFrameTimeMs = readings.map { it.frameTimeMs }.takeIf { it.isNotEmpty() }?.average()?.toFloat() ?: 0f,
+            maxFrameTimeMs = readings.maxOfOrNull { it.frameTimeMs } ?: 0f,
+            frameTimeSeries = readings.map { it.frameTimeMs },
+            segments = segments,
+            frameCoverage = coverage,
+            frameIntervalsNs = intervals
+        )
     }
 
     @Synchronized
@@ -219,7 +308,6 @@ class SessionStore(context: Context) {
         enqueueWrite {
             dbHelper.deleteRecord(id)
             _sessions.value = _sessions.value.filterNot { it.id == id }
-            runCatching { File(dir, "$id.json").delete() }
         }
     }
 
@@ -231,27 +319,42 @@ class SessionStore(context: Context) {
         enqueueWrite {
             dbHelper.updateNote(id, updated.note)
             _sessions.value = _sessions.value.map { if (it.id == id) it.copy(note = updated.note) else it }
-            runCatching { File(dir, "$id.json").writeText(toJson(updated)) }
         }
     }
 
-    @Synchronized
-    fun importRecords(records: List<SessionRecord>): kotlinx.coroutines.Deferred<Unit> {
-        return enqueueWrite {
-            val database = dbHelper.writableDatabase
-            database.beginTransaction()
-            try {
-                records.forEach(dbHelper::insertRecord)
-                database.setTransactionSuccessful()
-            } finally {
-                database.endTransaction()
+    internal fun importRecords(records: List<SessionRecord>) = enqueueWrite {
+        val result = dbHelper.transaction {
+            val existing = dbHelper.getAllRecords(MAX_RECORDS)
+            val visibleById = existing.associateBy { it.id }
+            var freeSlots = (MAX_RECORDS - existing.size).coerceAtLeast(0)
+            var inserted = 0
+            var replaced = 0
+            var duplicates = 0
+            var pruned = 0
+            val seen = mutableSetOf<String>()
+            // First valid entry owns its ID. Consider new IDs newest-first for retention.
+            val unique = records.filter { record ->
+                seen.add(record.id).also { if (!it) duplicates++ }
+            }.sortedWith(compareByDescending<SessionRecord> { it.startedAt }.thenBy { it.id })
+            for (record in unique) {
+                val previous = visibleById[record.id] ?: dbHelper.getAllRecords(id = record.id).firstOrNull()
+                if (previous != null && toJson(previous) == toJson(record)) {
+                    duplicates++
+                } else if (previous != null) {
+                    dbHelper.insertRecord(record)
+                    replaced++
+                } else if (freeSlots > 0) {
+                    dbHelper.insertRecord(record)
+                    inserted++
+                    freeSlots--
+                } else {
+                    pruned++
+                }
             }
-            _sessions.value = dbHelper.getAllRecords().take(MAX_RECORDS)
-            records.forEach { record ->
-                runCatching { File(dir, "${record.id}.json").writeText(toJson(record)) }
-            }
-            runCatching { pruneRecords() }
+            SessionImportCounts(inserted, replaced, duplicates, pruned)
         }
+        _sessions.value = dbHelper.getAllRecords(MAX_RECORDS)
+        result
     }
 
     @Synchronized
@@ -259,22 +362,12 @@ class SessionStore(context: Context) {
         enqueueWrite {
             dbHelper.clearAll()
             _sessions.value = emptyList()
-            runCatching { dir.listFiles { f -> f.extension == "json" }?.forEach { it.delete() } }
-        }
-    }
-
-    private fun pruneRecords() {
-        val current = dbHelper.getAllRecords()
-        if (current.size > MAX_RECORDS) {
-            val toRemove = current.drop(MAX_RECORDS)
-            toRemove.forEach {
-                runCatching { dbHelper.deleteRecord(it.id) }
-                runCatching { File(dir, "${it.id}.json").delete() }
-            }
         }
     }
 
     fun toJson(record: SessionRecord): String = JSONObject().apply {
+        put("interrupted", record.interrupted)
+        put("sampleHistoryTruncated", record.sampleHistoryTruncated)
         put("frameIntervalsNs", JSONArray(record.frameIntervalsNs))
         record.frameCoverage?.let { put("frameCoverage", it.toJson()) }
         put("id", record.id)
@@ -368,6 +461,8 @@ class SessionStore(context: Context) {
     private fun fromJson(text: String): SessionRecord {
         val o = JSONObject(text)
         return SessionRecord(
+            interrupted = o.optBoolean("interrupted"),
+            sampleHistoryTruncated = o.optBoolean("sampleHistoryTruncated"),
             frameCoverage = o.optJSONObject("frameCoverage")?.toFrameCoverage(),
             frameIntervalsNs = o.optJSONArray("frameIntervalsNs").toLongList(),
             id = o.getString("id").also { require(it.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Invalid session ID" } },
@@ -473,7 +568,34 @@ class SessionStore(context: Context) {
     private class SessionDatabaseHelper(context: Context) :
         SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
+        fun <T> transaction(block: () -> T): T {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                val result = block()
+                db.setTransactionSuccessful()
+                return result
+            } finally {
+                db.endTransaction()
+            }
+        }
+
+        fun legacyMigrationDone(): Boolean = writableDatabase.rawQuery(
+            "SELECT 1 FROM session_metadata WHERE key = 'legacy_json_migrated'", null
+        ).use { it.moveToFirst() }
+
+        private fun createSessionMetadata(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS session_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        }
+
+        private fun createCheckpointTables(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS session_checkpoints (session_id TEXT PRIMARY KEY, metadata TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS session_checkpoint_frames (session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, interval_ns INTEGER NOT NULL, PRIMARY KEY(session_id, ordinal))")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS session_samples_ordinal ON $TABLE_SAMPLES(session_id, sample_ordinal)")
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
+            createSessionMetadata(db)
             db.execSQL(
                 """
                 CREATE TABLE $TABLE_RECORDS (
@@ -491,6 +613,8 @@ class SessionStore(context: Context) {
                     segments TEXT,
                     frame_intervals_ns TEXT,
                     frame_coverage TEXT,
+                    interrupted INTEGER NOT NULL DEFAULT 0,
+                    sample_history_truncated INTEGER NOT NULL DEFAULT 0,
                     total_frames INTEGER,
                     jank_frames INTEGER,
                     avg_frame_time_ms REAL,
@@ -560,13 +684,26 @@ class SessionStore(context: Context) {
                     battery_level INTEGER,
                     ram_percent INTEGER,
                     thermal_status INTEGER,
-                    power_watts REAL
+                    power_watts REAL,
+                    sample_ordinal INTEGER,
+                    measured_package TEXT,
+                    fps_source TEXT
                 )
                 """.trimIndent()
             )
+            createCheckpointTables(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 16) createSessionMetadata(db)
+            if (oldVersion < 17) {
+                addColumnIfMissing(db, TABLE_RECORDS, "interrupted", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, TABLE_RECORDS, "sample_history_truncated", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, TABLE_SAMPLES, "sample_ordinal", "INTEGER")
+                addColumnIfMissing(db, TABLE_SAMPLES, "measured_package", "TEXT")
+                addColumnIfMissing(db, TABLE_SAMPLES, "fps_source", "TEXT")
+                createCheckpointTables(db)
+            }
             if (oldVersion < 15) addColumnIfMissing(db, TABLE_RECORDS, "frame_coverage", "TEXT")
             if (oldVersion < 14) addColumnIfMissing(db, TABLE_RECORDS, "frame_intervals_ns", "TEXT")
             if (oldVersion < 13) addColumnIfMissing(db, TABLE_RECORDS, "segments", "TEXT")
@@ -654,31 +791,84 @@ class SessionStore(context: Context) {
             if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN $column $type")
         }
 
-        fun insertSamples(samples: List<SessionSample>) {
-            if (samples.isEmpty()) return
+        fun hasRecord(id: String): Boolean = readableDatabase.rawQuery(
+            "SELECT 1 FROM $TABLE_RECORDS WHERE id = ?", arrayOf(id)
+        ).use { it.moveToFirst() }
+
+        fun writeCheckpoint(batch: SessionCheckpoint) {
+            if (hasRecord(batch.id)) return
             val db = writableDatabase
-            db.beginTransaction()
-            try {
-                for (sample in samples) {
-                    val cv = ContentValues().apply {
-                        put("session_id", sample.sessionId)
-                        put("timestamp", sample.timestamp)
-                        put("fps", sample.fps)
-                        put("frame_time_ms", sample.frameTimeMs)
-                        put("cpu_percent", sample.cpuPercent)
-                        put("gpu_freq_mhz", sample.gpuFreqMHz)
-                        put("thermal_max_c", sample.thermalMaxC)
-                        put("battery_level", sample.batteryLevel)
-                        put("ram_percent", sample.ramPercent)
-                        put("thermal_status", sample.thermalStatus)
-                        put("power_watts", sample.powerWatts)
-                    }
-                    db.insert(TABLE_SAMPLES, null, cv)
-                }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+            for (sample in batch.samples) {
+                val ordinal = checkNotNull(sample.ordinal)
+                val exists = db.rawQuery("SELECT 1 FROM $TABLE_SAMPLES WHERE session_id = ? AND sample_ordinal = ?",
+                    arrayOf(batch.id, ordinal.toString())).use { it.moveToFirst() }
+                if (exists) continue
+                db.insertOrThrow(TABLE_SAMPLES, null, ContentValues().apply {
+                    put("session_id", batch.id)
+                    put("sample_ordinal", ordinal)
+                    put("timestamp", sample.timestamp)
+                    put("fps", sample.fps)
+                    put("frame_time_ms", sample.frameTimeMs)
+                    put("cpu_percent", sample.cpuPercent)
+                    put("gpu_freq_mhz", sample.gpuFreqMHz)
+                    put("thermal_max_c", sample.thermalMaxC)
+                    put("battery_level", sample.batteryLevel)
+                    put("ram_percent", sample.ramPercent)
+                    put("thermal_status", sample.thermalStatus)
+                    put("power_watts", sample.powerWatts)
+                    put("measured_package", sample.measuredPackage)
+                    put("fps_source", sample.source)
+                })
             }
+            batch.intervals.forEachIndexed { index, interval ->
+                check(db.insertWithOnConflict("session_checkpoint_frames", null, ContentValues().apply {
+                    put("session_id", batch.id)
+                    put("ordinal", batch.intervalStart + index)
+                    put("interval_ns", interval)
+                }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+            }
+            val metadata = JSONObject().apply {
+                put("id", batch.id)
+                put("appPackage", batch.appPackage)
+                put("appLabel", batch.label)
+                put("startedAt", batch.startedAt)
+                put("durationMs", batch.offsetMs)
+                put("coverage", batch.coverage.toJson())
+                put("sampleHistoryTruncated", batch.sampleHistoryTruncated)
+            }
+            check(db.insertWithOnConflict("session_checkpoints", null, ContentValues().apply {
+                put("session_id", batch.id)
+                put("metadata", metadata.toString())
+            }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+        }
+
+        fun checkpointRows(): List<JSONObject> = readableDatabase.rawQuery(
+            "SELECT metadata FROM session_checkpoints", null
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(JSONObject(cursor.getString(0))) } }
+
+        fun checkpointIntervals(id: String): List<Long> = readableDatabase.rawQuery(
+            "SELECT interval_ns FROM session_checkpoint_frames WHERE session_id = ? ORDER BY ordinal",
+            arrayOf(id)
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) } }
+
+        fun sampleCount(id: String): Long = android.database.DatabaseUtils.longForQuery(readableDatabase,
+            "SELECT COUNT(*) FROM $TABLE_SAMPLES WHERE session_id = ? AND sample_ordinal IS NOT NULL", arrayOf(id))
+
+        fun recoverySamples(id: String): List<SessionSample> = readableDatabase.rawQuery(
+            "SELECT timestamp, fps, frame_time_ms, measured_package, fps_source FROM $TABLE_SAMPLES " +
+                "WHERE session_id = ? AND sample_ordinal IS NOT NULL ORDER BY sample_ordinal DESC LIMIT 20000", arrayOf(id)
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(SessionSample(
+                    id, cursor.getLong(0), cursor.getFloat(1), cursor.getFloat(2),
+                    0f, 0, 0f, 0, 0, measuredPackage = cursor.getString(3), source = cursor.getString(4)
+                ))
+            }.asReversed()
+        }
+
+        fun removeCheckpoint(id: String) {
+            writableDatabase.delete("session_checkpoints", "session_id = ?", arrayOf(id))
+            writableDatabase.delete("session_checkpoint_frames", "session_id = ?", arrayOf(id))
         }
 
         fun insertRecord(record: SessionRecord) {
@@ -761,6 +951,8 @@ class SessionStore(context: Context) {
                         put("averageFps", segment.averageFps.toDouble())
                     }
                 }).toString())
+                put("interrupted", if (record.interrupted) 1 else 0)
+                put("sample_history_truncated", if (record.sampleHistoryTruncated) 1 else 0)
                 put("frame_coverage", record.frameCoverage?.toJson()?.toString())
                 put("frame_intervals_ns", JSONArray(record.frameIntervalsNs).toString())
                 put("shell_logs", record.shellLogs)
@@ -780,16 +972,17 @@ class SessionStore(context: Context) {
             writableDatabase.update(TABLE_RECORDS, cv, "id = ?", arrayOf(id))
         }
 
-        fun getAllRecords(): List<SessionRecord> {
+        fun getAllRecords(limit: Int? = null, id: String? = null): List<SessionRecord> {
             val list = ArrayList<SessionRecord>()
             val cursor = readableDatabase.query(
                 TABLE_RECORDS,
                 null,
+                id?.let { "id = ?" },
+                id?.let { arrayOf(it) },
                 null,
                 null,
-                null,
-                null,
-                "started_at DESC"
+                "started_at DESC, id ASC",
+                limit?.toString()
             )
             cursor.use { c ->
                 while (c.moveToNext()) {
@@ -836,6 +1029,8 @@ class SessionStore(context: Context) {
                     val displayHzIdx = c.getColumnIndex("display_hz")
                     list.add(
                         SessionRecord(
+                            interrupted = c.getInt(c.getColumnIndexOrThrow("interrupted")) != 0,
+                            sampleHistoryTruncated = c.getInt(c.getColumnIndexOrThrow("sample_history_truncated")) != 0,
                             frameCoverage = c.getString(c.getColumnIndexOrThrow("frame_coverage"))?.let {
                                 runCatching { JSONObject(it).toFrameCoverage() }.getOrNull()
                             },
@@ -1022,7 +1217,7 @@ class SessionStore(context: Context) {
 
         companion object {
             private const val DB_NAME = "framescope_sessions.db"
-            private const val DB_VERSION = 15
+            private const val DB_VERSION = 17
             private const val TABLE_RECORDS = "session_records"
             private const val TABLE_SAMPLES = "session_samples"
         }

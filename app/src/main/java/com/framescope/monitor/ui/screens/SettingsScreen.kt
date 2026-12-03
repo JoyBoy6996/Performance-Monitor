@@ -188,17 +188,24 @@ fun SettingsScreen(
             if (text.isNullOrBlank()) {
                 backupMessage = "That file could not be read."
             } else {
-                val count = runCatching {
+                backupMessage = runCatching {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         Backup.import(text, container.store, settings)
                     }
-                }
-                    .getOrElse { 0 }
-                backupMessage = if (count > 0) {
-                    "Restored $count ${if (count == 1) "session" else "sessions"} and your settings."
-                } else {
-                    "Nothing to restore from that file."
-                }
+                }.fold(
+                    onSuccess = { result ->
+                        val counts = result.committed
+                        "Sessions: ${counts.inserted} inserted, ${counts.replaced} replaced, " +
+                            "${counts.duplicates} duplicates, ${result.rejected} rejected, " +
+                            "${counts.retentionPruned} skipped by retention. " +
+                            when (result.settings) {
+                                Backup.SettingsRestore.ABSENT -> "No settings in backup."
+                                Backup.SettingsRestore.APPLIED -> "Settings restored."
+                                Backup.SettingsRestore.FAILED -> "Settings could not be restored."
+                            }
+                    },
+                    onFailure = { error -> "Restore failed: ${error.message ?: "Unknown error"}" }
+                )
             }
         }
     }

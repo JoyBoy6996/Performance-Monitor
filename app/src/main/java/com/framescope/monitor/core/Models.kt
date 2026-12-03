@@ -399,7 +399,9 @@ data class SessionRecord(
      */
     val displayHz: Float? = null,
     val frameIntervalsNs: List<Long> = emptyList(),
-    val frameCoverage: FrameCoverage? = null
+    val frameCoverage: FrameCoverage? = null,
+    val interrupted: Boolean = false,
+    val sampleHistoryTruncated: Boolean = false
 )
 
 data class FrameCoverage(

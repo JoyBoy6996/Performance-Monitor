@@ -1,0 +1,160 @@
+package com.framescope.monitor.metrics
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.framescope.monitor.core.AppSettings
+import com.framescope.monitor.core.Backup
+import com.framescope.monitor.core.FpsState
+import com.framescope.monitor.core.FrameCoverage
+import com.framescope.monitor.core.SystemMetrics
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.util.TimeZone
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class PhaseTwoSessionTest {
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    private fun checkpoint(id: String = "run") = SessionCheckpoint(
+        id, "game", "Game", 1_700_000_000_000, 5000,
+        listOf(SessionSample(id, 1000, 60f, 16f, 30f, 0, 35f, 80, 20,
+            ordinal = 0, measuredPackage = "game", source = "TIMESTATS")),
+        0, listOf(16_000_000), FrameCoverage(1, 0, 0, 16_000_000, 5_000_000_000, false), false
+    )
+
+    @Test fun durationIgnoresWallClockAndTimezoneChanges() {
+        var wall = 1_700_000_000_000L
+        val started = wall
+        var elapsed = 10_000L
+        val logger = SessionLogger(SessionStore(context), { wall }, { elapsed })
+        val previous = TimeZone.getDefault()
+        try {
+            logger.start("game", "Game", null)
+            logger.onSample(FpsState(fps = 60f, frameTimeMs = 16f, valid = true), SystemMetrics(), 60)
+            wall += 3_600_000
+            elapsed += 1000
+            logger.onSample(FpsState(fps = 60f, frameTimeMs = 16f, valid = true), SystemMetrics(), 60)
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
+            wall -= 7_200_000
+            elapsed += 1000
+            val result = logger.stop(60)!!
+            assertEquals(started, result.startedAt)
+            assertEquals(2000L, result.durationMs)
+            assertTrue(result.seriesTimesMs.all { it in 0L..2000L })
+        } finally {
+            TimeZone.setDefault(previous)
+        }
+    }
+
+    @Test fun repeatedCheckpointAndRecoveryPreserveSamplesAndCoverage() {
+        runBlocking {
+            val store = SessionStore(context)
+            val payload = checkpoint()
+            store.checkpoint(payload).await()
+            store.checkpoint(payload).await()
+            repeat(2) {
+                val recovered = SessionStore(context).sessions.value.single()
+                assertTrue(recovered.interrupted)
+                assertEquals(5000L, recovered.durationMs)
+                assertEquals(listOf(60f), recovered.fpsSeries)
+                assertEquals(listOf(16_000_000L), recovered.frameIntervalsNs)
+                assertEquals(payload.coverage, recovered.frameCoverage)
+                assertEquals("TIMESTATS", recovered.segments.single().source)
+            }
+        }
+    }
+
+    @Test fun normalFinalizationAtomicallyRetiresCheckpoint() {
+        runBlocking {
+            val store = SessionStore(context)
+            val payload = checkpoint()
+            store.checkpoint(payload).await()
+            val record = store.recordFromJson("""{"id":"run","durationMs":6000}""")
+            store.finalizeRecording(record, payload).await()
+            val restored = SessionStore(context).sessions.value.single()
+            assertFalse(restored.interrupted)
+            assertEquals(6000L, restored.durationMs)
+        }
+    }
+
+    @Test fun legacyMigrationSkipsCorruptionAndDoesNotResurrectDeletedSessions() {
+        runBlocking {
+            val dir = File(context.filesDir, "sessions").apply { mkdirs() }
+            File(dir, "valid.json").writeText("""{"id":"legacy","durationMs":1234,"fpsSeries":[60]}""")
+            File(dir, "broken.json").writeText("{")
+            val store = SessionStore(context)
+            assertEquals("legacy", store.sessions.value.single().id)
+            store.delete("legacy")
+            store.importRecords(emptyList()).await() // Barrier for the preceding delete.
+            assertTrue(File(dir, "valid.json").exists())
+            assertTrue(SessionStore(context).sessions.value.isEmpty())
+        }
+    }
+
+    @Test fun failedCheckpointRollsBackSamplesAndPreservesOlderCheckpoint() {
+        runBlocking {
+            val store = SessionStore(context)
+            store.checkpoint(checkpoint()).await()
+            val db = context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null)
+            db.use {
+                it.execSQL("CREATE TRIGGER reject_checkpoint BEFORE INSERT ON session_checkpoints BEGIN SELECT RAISE(ABORT, 'test storage failure'); END")
+            }
+            val later = checkpoint().let { it.copy(offsetMs = 9000, samples = it.samples.map { s -> s.copy(ordinal = 1) }) }
+            assertTrue(runCatching { store.checkpoint(later).await() }.isFailure)
+            val recovered = SessionStore(context).sessions.value.single()
+            assertEquals(5000L, recovered.durationMs)
+            assertEquals(1, recovered.fpsSeries.size)
+        }
+    }
+
+    @Test fun restoreSeparatesValidDuplicatesMalformedAndSettingsOnly() {
+        runBlocking {
+            val store = SessionStore(context)
+            val settings = AppSettings(context)
+            val first = Backup.import("""{"sessions":[{"id":"a"},{"id":"a"},42]}""", store, settings)
+            assertEquals(2, first.parsed)
+            assertEquals(1, first.rejected)
+            assertEquals(1, first.committed.inserted)
+            assertEquals(1, first.committed.duplicates)
+            val repeat = Backup.import("""{"version":1,"sessions":[{"id":"a"}]}""", store, settings)
+            assertEquals(1, repeat.committed.duplicates)
+            val settingsOnly = Backup.import("""{"version":1,"settings":{}}""", store, settings)
+            assertEquals(Backup.SettingsRestore.APPLIED, settingsOnly.settings)
+            assertEquals(0, settingsOnly.committed.inserted)
+            assertTrue(runCatching { Backup.import("""{"version":2,"sessions":[]}""", store, settings) }.isFailure)
+        }
+    }
+
+    @Test fun retentionSkipsIncomingRowsWithoutDeletingExistingHistory() {
+        runBlocking {
+            val store = SessionStore(context)
+            val records = (1..101).map { index ->
+                store.recordFromJson("""{"id":"item_$index","startedAt":$index}""")
+            }
+            val result = store.importRecords(records).await()
+            assertEquals(100, result.inserted)
+            assertEquals(1, result.retentionPruned)
+            assertEquals(100, store.sessions.value.size)
+            assertTrue(store.sessions.value.none { it.id == "item_1" })
+        }
+    }
+
+    @Test fun transactionFailureDoesNotCommitEarlierRestoreRows() {
+        runBlocking {
+            val store = SessionStore(context)
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                it.execSQL("CREATE TRIGGER reject_import BEFORE INSERT ON session_records WHEN NEW.id = 'blocked' BEGIN SELECT RAISE(ABORT, 'test transaction failure'); END")
+            }
+            val records = listOf(
+                store.recordFromJson("""{"id":"first","startedAt":2}"""),
+                store.recordFromJson("""{"id":"blocked","startedAt":1}""")
+            )
+            assertTrue(runCatching { store.importRecords(records).await() }.isFailure)
+            assertTrue(SessionStore(context).sessions.value.isEmpty())
+        }
+    }
+}

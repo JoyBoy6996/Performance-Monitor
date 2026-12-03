@@ -16,6 +16,9 @@ import java.util.UUID
 
 /** A chip/SoC sensor can legitimately read up to 110 C; battery sensors cannot. */
 private const val MAX_CHIP_TEMP_C = 110f
+private const val MAX_PENDING_SAMPLES = 2048
+private const val MAX_SUMMARY_SAMPLES = 20_000
+private const val MAX_SUMMARY_BUCKETS = 28_800
 
 /** A stretch longer than this between polls is a pause, not a slow second. */
 internal const val SESSION_GAP_THRESHOLD_MS = 2_000L
@@ -60,7 +63,10 @@ data class SessionSample(
     val ramPercent: Int,
     val thermalStatus: Int? = null,
     /** Battery power draw at this poll, in watts, when the device reports it. */
-    val powerWatts: Float? = null
+    val powerWatts: Float? = null,
+    val ordinal: Long? = null,
+    val measuredPackage: String? = null,
+    val source: String? = null
 )
 
 /** Aligned per-second telemetry data bucket. */
@@ -126,7 +132,11 @@ data class SecondBucket(
  * - The average is the unique frames divided by the time that was actually measured.
  *   Time without a reading is a gap, and a gap is not turned into data.
  */
-class SessionLogger(private val store: SessionStore) {
+class SessionLogger(
+    private val store: SessionStore,
+    private val wallTimeMs: () -> Long = System::currentTimeMillis,
+    private val elapsedTimeMs: () -> Long = android.os.SystemClock::elapsedRealtime
+) {
 
     @Volatile
     var isRecording = false
@@ -136,6 +146,7 @@ class SessionLogger(private val store: SessionStore) {
     private var currentPackage = ""
     private var currentLabel = ""
     private var startedAt = 0L
+    private var startedElapsedMs = 0L
     private var startBattery: Int? = null
     private var deviceInfo = SessionDeviceInfo()
     /** Real shell identity captured at the exact second Record was pressed. */
@@ -144,8 +155,14 @@ class SessionLogger(private val store: SessionStore) {
     private var frameCoverage = FrameCoverageTracker()
     private var frameRecordingNs = 0L
 
-    private val samples = ArrayList<SessionSample>()
-    private val secondBuckets = ArrayList<SecondBucket>()
+    private val samples = ArrayDeque<SessionSample>()
+    private val pendingSamples = ArrayDeque<SessionSample>()
+    private var nextOrdinal = 0L
+    private var nextCheckpointAtMs = 5_000L
+    private var checkpointWrite: kotlinx.coroutines.Job? = null
+    private var persistedIntervals = 0
+    private var historyTruncated = false
+    private val secondBuckets = ArrayDeque<SecondBucket>()
 
     private val bucketFps = ArrayList<Float>()
     private val bucketCpu = ArrayList<Float>()
@@ -199,7 +216,7 @@ class SessionLogger(private val store: SessionStore) {
     private var segmentFpsSum = 0f
     private var segmentSamples = 0
 
-    private var firstValidAt = 0L
+    private var firstValidAt = -1L
     private var lastValidAt = 0L
     private var gapMs = 0L
 
@@ -214,13 +231,20 @@ class SessionLogger(private val store: SessionStore) {
         currentSessionId = UUID.randomUUID().toString()
         currentPackage = packageName
         currentLabel = label
-        startedAt = System.currentTimeMillis()
+        startedAt = wallTimeMs()
+        startedElapsedMs = elapsedTimeMs()
         startBattery = initialBattery
         deviceInfo = device
         this.initialShellLog = initialShellLog.trim()
         isRecording = true
 
         samples.clear()
+        pendingSamples.clear()
+        nextOrdinal = 0L
+        nextCheckpointAtMs = 5_000L
+        checkpointWrite = null
+        persistedIntervals = 0
+        historyTruncated = false
         frameCoverage = FrameCoverageTracker()
         frameRecordingNs = 0L
         secondBuckets.clear()
@@ -251,7 +275,7 @@ class SessionLogger(private val store: SessionStore) {
         capChanges.clear()
         lastCapFps = null
 
-        lastBucketSec = startedAt / 1000
+        lastBucketSec = 0L
         lastThermalStatus = null
         lastTotalFrames = -1
         lastJankFrames = -1
@@ -273,7 +297,7 @@ class SessionLogger(private val store: SessionStore) {
         segmentFpsSum = 0f
         segmentSamples = 0
 
-        firstValidAt = 0L
+        firstValidAt = -1L
         lastValidAt = 0L
         gapMs = 0L
     }
@@ -329,7 +353,7 @@ class SessionLogger(private val store: SessionStore) {
     fun onSample(fpsState: FpsState, metrics: SystemMetrics, targetFps: Int) {
         if (!isRecording || !fpsState.valid || fpsState.held) return
 
-        val now = System.currentTimeMillis()
+        val now = elapsedOffsetMs()
         val nowSec = now / 1000
 
         // The kernel's platform and the active performance mode come from the same
@@ -370,9 +394,10 @@ class SessionLogger(private val store: SessionStore) {
         val capFps = fpsState.detectedCapFps?.takeIf { it > 0 }
         val capCause = fpsState.capCause?.takeIf { it == "heat" || it == "measured" }
         if (capFps != null && capFps != lastCapFps) {
+            if (capChanges.size == MAX_SUMMARY_BUCKETS) { historyTruncated = true; capChanges.removeAt(0) }
             capChanges.add(
                 CapChange(
-                    second = ((now - startedAt) / 1000L).toInt().coerceAtLeast(0),
+                    second = ((now) / 1000L).toInt().coerceAtLeast(0),
                     fromFps = lastCapFps,
                     toFps = capFps,
                     thermalStatus = thermalStatus,
@@ -385,8 +410,7 @@ class SessionLogger(private val store: SessionStore) {
             lastCapFps = capFps
         }
 
-        samples.add(
-            SessionSample(
+        val sample = SessionSample(
                 sessionId = currentSessionId,
                 timestamp = now,
                 fps = fps,
@@ -397,9 +421,21 @@ class SessionLogger(private val store: SessionStore) {
                 batteryLevel = battery,
                 ramPercent = ram,
                 thermalStatus = thermalStatus,
-                powerWatts = powerWatts
-            )
+                powerWatts = powerWatts,
+                ordinal = nextOrdinal++,
+                measuredPackage = fpsState.appPackage ?: currentPackage,
+                source = fpsState.sourceKind.name
         )
+        if (samples.size == MAX_SUMMARY_SAMPLES) {
+            samples.removeFirst()
+            historyTruncated = true
+        }
+        if (pendingSamples.size == MAX_PENDING_SAMPLES) {
+            pendingSamples.removeFirst()
+            historyTruncated = true
+        }
+        samples.addLast(sample)
+        pendingSamples.addLast(sample)
         observedSamples++
 
         // The frames that were presented since the last poll. The counter of the sampler
@@ -437,7 +473,7 @@ class SessionLogger(private val store: SessionStore) {
         }
 
         // A stretch of time without a reading is a gap, not a slow second.
-        if (firstValidAt == 0L) {
+        if (firstValidAt < 0L) {
             firstValidAt = now
         } else {
             val delta = now - lastValidAt
@@ -475,11 +511,12 @@ class SessionLogger(private val store: SessionStore) {
         if (capFps != null && capCause != null) bucketCapCause.add(capCause)
 
         if (nowSec > lastBucketSec) {
-            flushBucket(now - startedAt)
+            flushBucket(now)
             // Gap time is removed from the averages, not filled with a copy of the
             // last reading. A copied bucket looks like measured data on the chart.
             lastBucketSec = nowSec
         }
+        checkpointIfDue(now)
     }
 
     /**
@@ -491,7 +528,7 @@ class SessionLogger(private val store: SessionStore) {
     private fun updateSegment(fpsState: FpsState, fps: Float, now: Long, frameDelta: Int) {
         val pkg = fpsState.appPackage ?: currentPackage
         val source = fpsState.sourceKind.name
-        val offset = now - startedAt
+        val offset = now
 
         if (segmentPackage != pkg || segmentSource != source) {
             closeSegment(offset)
@@ -511,6 +548,7 @@ class SessionLogger(private val store: SessionStore) {
     private fun closeSegment(offset: Long) {
         if (segmentPackage.isEmpty() && segmentSource.isEmpty()) return
         if (segmentSamples == 0) return
+        if (segments.size == MAX_SUMMARY_BUCKETS) { historyTruncated = true; segments.removeAt(0) }
         segments.add(
             SessionSegment(
                 appPackage = segmentPackage,
@@ -545,6 +583,10 @@ class SessionLogger(private val store: SessionStore) {
         val cap = bucketCap.lastOrNull() ?: lastCapFps ?: 0
         val capCause = bucketCapCause.lastOrNull()
 
+        if (secondBuckets.size == MAX_SUMMARY_BUCKETS) {
+            secondBuckets.removeAt(0)
+            historyTruncated = true
+        }
         secondBuckets.add(
             SecondBucket(
                 atMs = atMs,
@@ -710,12 +752,11 @@ class SessionLogger(private val store: SessionStore) {
     fun stop(targetFps: Int, shellLogs: String = ""): SessionRecord? {
         if (!isRecording) return null
         isRecording = false
-        val stoppedAt = System.currentTimeMillis()
-        flushBucket(stoppedAt - startedAt)
-        closeSegment(stoppedAt - startedAt)
-
-        val duration = System.currentTimeMillis() - startedAt
-        if (samples.size < 3 && secondBuckets.size < 2) {
+        val duration = elapsedOffsetMs()
+        flushBucket(duration)
+        closeSegment(duration)
+        if (samples.isEmpty()) {
+            store.discardEmptyCheckpoint(currentSessionId)
             return null
         }
 
@@ -723,7 +764,10 @@ class SessionLogger(private val store: SessionStore) {
         // from the same sanitized seconds of the run. A poll stall is a missing
         // reading, never a 20 fps frame of a game whose slowest real second was 90.
         val activeSamples = activeSessionSamples(samples)
-        if (activeSamples.isEmpty()) return null
+        if (activeSamples.isEmpty()) {
+            store.checkpoint(checkpointPayload(duration))
+            return null
+        }
 
         val evaluationFps = activeSamples.map { it.fps }
         val sortedFps = evaluationFps.sorted()
@@ -834,6 +878,7 @@ class SessionLogger(private val store: SessionStore) {
         val record = SessionRecord(
             frameIntervalsNs = frameCoverage.intervals.toList(),
             frameCoverage = frameCoverage.snapshot(frameRecordingNs),
+            sampleHistoryTruncated = historyTruncated,
             id = currentSessionId,
             appPackage = currentPackage,
             appLabel = currentLabel.ifBlank { currentPackage.substringAfterLast('.') },
@@ -905,10 +950,41 @@ class SessionLogger(private val store: SessionStore) {
             displayHz = displayHzSeen
         )
 
-        store.add(record)
-        store.addSamples(samples)
+        store.finalizeRecording(record, checkpointPayload(duration))
         return record
     }
+
+    private fun checkpointPayload(offset: Long) = SessionCheckpoint(
+        currentSessionId, currentPackage, currentLabel, startedAt, offset,
+        pendingSamples.toList(), persistedIntervals,
+        frameCoverage.intervals.drop(persistedIntervals),
+        frameCoverage.snapshot(0).copy(recordingNs = offset * 1_000_000L),
+        historyTruncated
+    )
+
+    private fun checkpointIfDue(now: Long) {
+        if (now < nextCheckpointAtMs || checkpointWrite != null) return
+        nextCheckpointAtMs = now + 5_000L
+        val payload = checkpointPayload(now)
+        val write = store.checkpoint(payload)
+        checkpointWrite = write
+        write.invokeOnCompletion { failure ->
+            synchronized(this) {
+                if (checkpointWrite === write && currentSessionId == payload.id) {
+                    checkpointWrite = null
+                    if (failure == null) {
+                        val last = payload.samples.lastOrNull()?.ordinal
+                        while (last != null && (pendingSamples.firstOrNull()?.ordinal ?: Long.MAX_VALUE) <= last) {
+                            pendingSamples.removeFirst()
+                        }
+                        persistedIntervals = payload.intervalStart + payload.intervals.size
+                    }
+                }
+            }
+        }
+    }
+
+    private fun elapsedOffsetMs(): Long = (elapsedTimeMs() - startedElapsedMs).coerceAtLeast(0)
 
     /**
      * Average of the readings over the span of time they actually cover.
@@ -943,7 +1019,7 @@ class SessionLogger(private val store: SessionStore) {
 
     /** The time of the run that carried a reading, without the gaps. */
     private fun measuredDurationMs(): Long {
-        if (firstValidAt == 0L || lastValidAt <= firstValidAt) return 0L
+        if (firstValidAt < 0L || lastValidAt <= firstValidAt) return 0L
         return (lastValidAt - firstValidAt - gapMs).coerceAtLeast(0L)
     }
 

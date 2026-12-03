@@ -101,6 +101,15 @@ fun SessionDetailScreen(
                     })
                 }
             }
+            if (session.interrupted || session.sampleHistoryTruncated) {
+                item {
+                    Text(if (session.interrupted) {
+                        "Interrupted recording · Restored from the last saved checkpoint"
+                    } else {
+                        "Long recording · Sample statistics cover the retained window"
+                    })
+                }
+            }
             item {
                 SceneSessionCards(
                     session = session,

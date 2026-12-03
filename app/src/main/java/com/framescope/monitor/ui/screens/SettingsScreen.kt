@@ -214,7 +214,7 @@ fun SettingsScreen(
                                 Backup.SettingsRestore.FAILED -> "Settings could not be restored."
                             }
                     },
-                    onFailure = { error -> "Restore failed: ${error.message ?: "Unknown error"}" }
+                    onFailure = { error -> "Restore failed: ${com.framescope.monitor.core.ShellLogs.redact(error.message ?: "Unknown error")}" }
                 )
             }
         }

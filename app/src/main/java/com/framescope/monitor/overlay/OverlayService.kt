@@ -135,15 +135,13 @@ class OverlayService : Service() {
         // The permission can be revoked while the app is in the background. In
         // that case there is no window to draw and no reason to keep sampling.
         if (!Settings.canDrawOverlays(this)) {
-            (applicationContext as? FrameScopeApp)?.container?.overlay?.serviceStopped()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopOverlayForPermission()
             return
         }
-
         getSystemService(AppOpsManager::class.java).startWatchingMode(
             AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayPermissionListener
         )
+
         buildOverlay()
         if (root == null) {
             stopSelf()
@@ -186,7 +184,7 @@ class OverlayService : Service() {
 
     private fun stopOverlayForPermission() {
         removeOverlay()
-        (applicationContext as? FrameScopeApp)?.container?.overlay?.serviceStopped()
+        (applicationContext as? FrameScopeApp)?.container?.overlay?.serviceStopped(permissionRevoked = true)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -209,7 +207,7 @@ class OverlayService : Service() {
 
     private fun fitInsetTypes(): Int = if (Build.VERSION.SDK_INT >= 30) {
         WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
-            WindowInsets.Type.mandatorySystemGestures()
+            WindowInsets.Type.systemGestures()
     } else 0
 
     private fun usableSize(): Pair<Int, Int> {

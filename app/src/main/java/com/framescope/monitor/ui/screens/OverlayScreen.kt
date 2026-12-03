@@ -90,6 +90,7 @@ fun OverlayScreen(
     val context = LocalContext.current
     val settings = container.settings
     val running by container.overlay.running.collectAsState()
+    val permissionRequired by container.overlay.permissionRequired.collectAsState()
     val fps by container.engine.fps.collectAsState()
     val system by container.engine.system.collectAsState()
     val style by settings.overlayStyle.flow.collectAsState()
@@ -101,8 +102,8 @@ fun OverlayScreen(
     val passThrough by settings.overlayClickThrough.flow.collectAsState()
     val pillTapToRecord by settings.overlayPillTapToRecord.flow.collectAsState()
     val threshold = settings.fpsThreshold.flow.collectAsState().value
-    val previewRows = rows.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        .map { it to overlayRowValue(it, fps, system) }
+    val previewKeys = remember(rows) { rows.split(",").map(String::trim).filter(String::isNotEmpty) }
+    val previewRows = remember(previewKeys, fps, system) { previewKeys.map { it to overlayRowValue(it, fps, system) } }
 
     var canDraw by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var showAllPreviews by remember { mutableStateOf(false) }
@@ -133,14 +134,14 @@ fun OverlayScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (running) {
-                                if (style.equals("PILL", ignoreCase = true) && pillTapToRecord) {
-                                    "Drag widget to move · Tap to start/stop recording"
-                                } else {
-                                    "Drag widget to move · Tap to collapse"
-                                }
-                            } else {
-                                "Drag widget to move · Tap to start/stop recording"
+                            text = when {
+                                (permissionRequired && !Settings.canDrawOverlays(context)) || !canDraw -> "Overlay permission required"
+                                permissionRequired -> "Overlay could not start"
+                                passThrough -> "Touch pass-through is on"
+                                style.equals("PILL", ignoreCase = true) && pillTapToRecord ->
+                                    "Drag to move · Tap to start or stop recording"
+                                style.equals("PILL", ignoreCase = true) -> "Drag to move"
+                                else -> "Drag to move · Tap to collapse"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -166,7 +167,7 @@ fun OverlayScreen(
                     } else {
                         FilledTonalButton(
                             onClick = {
-                                if (canDraw) container.overlay.start() else onRequestOverlayPermission()
+                                if (Settings.canDrawOverlays(context)) container.overlay.start() else onRequestOverlayPermission()
                             }
                         ) {
                             Icon(

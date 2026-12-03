@@ -70,10 +70,12 @@ class AppSettings(context: Context) {
         if (LOCAL_KEYS.any(values::containsKey)) {
             val write = device.edit()
             LOCAL_KEYS.filterNot(device::contains).forEach { key ->
-                when (val value = values[key]) {
-                    is Boolean -> write.putBoolean(key, value)
-                    is Int -> if (key == "daemon_port" && value in 1024..65535) write.putInt(key, value)
-                    is String -> if (key == "daemon_token" && TOKEN.matches(value)) write.putString(key, value)
+                when (key) {
+                    "daemon_port" -> (values[key] as? Int)?.takeIf { it in 1024..65535 }
+                        ?.let { write.putInt(key, it) }
+                    "daemon_token" -> (values[key] as? String)?.takeIf(TOKEN::matches)
+                        ?.let { write.putString(key, it) }
+                    "setup_completed", "daemon_paired" -> (values[key] as? Boolean)?.let { write.putBoolean(key, it) }
                 }
             }
             if (write.commit()) removeLegacyConnectionSettings(sp)
@@ -106,6 +108,7 @@ class AppSettings(context: Context) {
     internal val daemonRequiresProof = Pref(local, "daemon_requires_proof", false)
 
     internal fun saveDaemonConnection(port: Int, token: String) {
+        require(port in 1024..65535 && TOKEN.matches(token)) { "Invalid helper credentials" }
         check(local.edit().putInt("daemon_port", port).putString("daemon_token", token)
             .putBoolean("daemon_requires_proof", true).commit()) { "Helper credentials could not be saved" }
         daemonPort.reload()

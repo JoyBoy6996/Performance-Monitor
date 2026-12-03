@@ -35,7 +35,8 @@ internal object DaemonProtocol {
         writer.write(PROVE_PREFIX + nonce)
         writer.newLine()
         writer.flush()
-        val offered = reader.readBoundedLine(MAX_COMMAND_LENGTH) ?: throw IOException("Helper identity proof missing")
+        val offered = reader.readBoundedLine(MAX_COMMAND_LENGTH, System.nanoTime() + 2_000_000_000L)
+            ?: throw IOException("Helper identity proof missing")
         if (!MessageDigest.isEqual(proof(token, nonce)!!.toByteArray(Charsets.US_ASCII),
                 offered.toByteArray(Charsets.US_ASCII))) throw IOException("Helper identity proof failed")
     }

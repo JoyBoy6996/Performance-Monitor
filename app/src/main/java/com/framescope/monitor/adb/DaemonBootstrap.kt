@@ -167,7 +167,7 @@ class DaemonBootstrap(
                     writer.write(DaemonProtocol.HEALTH_AUTH_PREFIX + token)
                     writer.newLine()
                     writer.flush()
-                    val response = reader.readBoundedLine(2048) ?: error("Helper closed the connection")
+                    val response = reader.readBoundedLine(2048, System.nanoTime() + 2_000_000_000L) ?: error("Helper closed the connection")
                     check(response != DaemonProtocol.ERROR) { "Helper rejected the health request" }
                     val health = org.json.JSONObject(response)
                     check(health.optString("type") == "health" &&
@@ -265,7 +265,7 @@ class DaemonBootstrap(
             writer.write(DaemonProtocol.STOP)
             writer.newLine()
             writer.flush()
-            reader.readBoundedLine(DaemonProtocol.MAX_COMMAND_LENGTH) == DaemonProtocol.OK
+            reader.readBoundedLine(DaemonProtocol.MAX_COMMAND_LENGTH, System.nanoTime() + 1_000_000_000L) == DaemonProtocol.OK
         }
     }.getOrDefault(false)
 

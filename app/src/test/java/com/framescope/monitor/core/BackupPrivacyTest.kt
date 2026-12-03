@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.framescope.monitor.metrics.SessionStore
 import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +64,17 @@ class BackupPrivacyTest {
         assertEquals("", settings.daemonToken.value)
         assertFalse(settings.daemonPaired.value)
         assertEquals(120, settings.fpsThreshold.value)
+    }
+
+    @Test fun malformedLegacyCredentialValuesFailClosed() {
+        val legacy = context.getSharedPreferences("framescope", Context.MODE_PRIVATE)
+        legacy.edit().putBoolean("daemon_token", true).putString("daemon_port", "29000")
+            .putString("daemon_paired", "true").commit()
+        val settings = AppSettings(context)
+        assertEquals("", settings.daemonToken.value)
+        assertEquals(27910, settings.daemonPort.value)
+        assertFalse(settings.daemonPaired.value)
+        assertFalse(legacy.contains("daemon_token"))
     }
 
     @Test fun sessionDiagnosticsAreRedactedThroughJsonRoundTrip() {

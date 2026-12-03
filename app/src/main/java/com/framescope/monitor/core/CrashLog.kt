@@ -40,7 +40,6 @@ object CrashLog {
         val trace = error.stackTraceToString()
         val text = ShellLogs.redact("$stamp\n$trace")
         runCatching { file(context).writeText(text) }
-
     }
 
     /** The text of the last crash, or null when there was none. */

@@ -62,7 +62,7 @@ class DaemonMetricsClient {
                     writer.write("${DaemonProtocol.AUTH_PREFIX}$token")
                     writer.newLine()
                     writer.flush()
-                    if (reader.readBoundedLine(DaemonProtocol.MAX_COMMAND_LENGTH) != DaemonProtocol.OK) {
+                    if (reader.readBoundedLine(DaemonProtocol.MAX_COMMAND_LENGTH, System.nanoTime() + 2_000_000_000L) != DaemonProtocol.OK) {
                         _connected.value = false
                         // A rejected token must not become a tight reconnect loop.
                         runCatching { socket.close() }
@@ -72,7 +72,7 @@ class DaemonMetricsClient {
                     _frame.value = null
                     _connected.value = true
                     while (running.get()) {
-                        val line = reader.readBoundedLine(DaemonProtocol.MAX_FRAME_LENGTH) ?: break
+                        val line = reader.readBoundedLine(DaemonProtocol.MAX_FRAME_LENGTH, System.nanoTime() + 15_000_000_000L) ?: break
                         DaemonProtocol.decode(line)?.let {
                             if (recordingFrames.accept(it)) _frame.value = it
                         }

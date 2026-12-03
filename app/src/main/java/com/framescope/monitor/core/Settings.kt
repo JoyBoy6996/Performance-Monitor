@@ -110,7 +110,7 @@ class AppSettings(context: Context) {
     val overlayY = Pref(sp, "overlay_y", 0.14f)
     val overlayShowGraph = Pref(sp, "overlay_graph", true)
     val overlayGraphHeight = Pref(sp, "overlay_graph_h", 54)
-    val overlayClickThrough = Pref(sp, "overlay_click_through", false)
+    val overlayClickThrough = Pref(sp, "overlay_click_through", true)
 
     /**
      * Scene-style control: tapping the Pill starts or stops a recording.

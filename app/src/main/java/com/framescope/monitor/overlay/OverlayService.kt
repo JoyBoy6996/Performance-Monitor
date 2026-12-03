@@ -778,14 +778,6 @@ class OverlayService : Service() {
         rowViews["SRC"]?.text = fpsLabel
     }
 
-    /** The short name of the provider a reading came from. */
-    private fun sourceLabel(kind: FpsSourceKind): String = when (kind) {
-        FpsSourceKind.SURFACE_FLAINGER_LATENCY -> "SF"
-        FpsSourceKind.TIMESTATS -> "TS"
-        FpsSourceKind.GFXINFO -> "GFX"
-        FpsSourceKind.NONE -> "--"
-    }
-
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(

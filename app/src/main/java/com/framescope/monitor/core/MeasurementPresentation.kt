@@ -6,7 +6,7 @@ internal fun FpsState.measurementLabel(): String = when {
     availability == MetricAvailability.STALE || sampleAgeMs > FPS_SAMPLE_STALE_MS -> "Stale FPS"
     isFpsReadingIdle(this) -> "FPS unavailable"
     held -> "Last FPS reading"
-    sourceKind == FpsSourceKind.SURFACE_FLINGER_LATENCY -> "Presented FPS"
+    sourceKind == FpsSourceKind.SURFACE_FLAINGER_LATENCY -> "Presented FPS"
     sourceKind == FpsSourceKind.TIMESTATS -> "Counter-estimated FPS"
     else -> "UI-estimated FPS"
 }

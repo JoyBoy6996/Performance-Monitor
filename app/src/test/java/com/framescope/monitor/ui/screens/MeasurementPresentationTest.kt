@@ -9,7 +9,7 @@ import org.junit.Test
 class MeasurementPresentationTest {
     @Test fun availableEstimateHeldAndStaleRemainDistinct() {
         val presented = FpsState(fps = 59.5f, frameTimeMs = 16.8f, valid = true,
-            sourceKind = FpsSourceKind.SURFACE_FLINGER_LATENCY, availability = MetricAvailability.AVAILABLE)
+            sourceKind = FpsSourceKind.SURFACE_FLAINGER_LATENCY, availability = MetricAvailability.AVAILABLE)
         assertEquals("Presented FPS", presented.measurementLabel())
         assertEquals("Counter-estimated FPS", presented.copy(sourceKind = FpsSourceKind.TIMESTATS).measurementLabel())
         assertEquals("Last FPS reading", presented.copy(held = true).measurementLabel())

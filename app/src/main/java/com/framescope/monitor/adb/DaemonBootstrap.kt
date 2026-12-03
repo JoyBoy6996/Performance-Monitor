@@ -221,10 +221,11 @@ class DaemonBootstrap(
     }
 
     private suspend fun activate(apk: String? = null, shell: suspend (String) -> String) {
+        val script = context.assets.open("up.sh").bufferedReader().use { it.readText() }
         val previousPort = settings.daemonPort.value
         val previousToken = settings.daemonToken.value
         val candidate = launchVerifiedDaemon(::availableDaemonPort, DaemonLaunch::newToken,
-            launch = { port, token -> shell(DaemonLaunch.command(port, token, context.packageName, apk)) },
+            launch = { port, token -> shell(DaemonLaunch.command(script, port, token, context.packageName, apk)) },
             readLog = { port -> shell("tail -c 3000 ${DaemonLaunch.logPath(port)}") },
             verify = ::verifyDaemon,
             retire = ::retireDaemon)

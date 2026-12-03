@@ -12,6 +12,15 @@ package com.framescope.monitor.core
  * about the same run.
  */
 object ShellLogs {
+    private val DAEMON_TOKEN = Regex("(?i)(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
+    private val CREDENTIAL_FIELD = Regex("""(?i)(["']?(?:daemon_token|rsa_private_pkcs8|pairing_code)["']?\s*[:=]\s*["']?)[^\s,"'};]+""")
+    private val PRIVATE_KEY = Regex("""(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----""")
+
+    internal fun redact(text: String): String = PRIVATE_KEY.replace(
+        CREDENTIAL_FIELD.replace(DAEMON_TOKEN.replace(text, "[redacted]")) { "${it.groupValues[1]}[redacted]" },
+        "[redacted private key]"
+    )
+
 
     /** True when the line carries no real reading at all. */
     fun isPlaceholder(line: String): Boolean {
@@ -34,7 +43,7 @@ object ShellLogs {
 
     /** The identity line of the run, or null when the shell never answered. */
     fun identity(logs: String): String? =
-        logs.lineSequence().map { it.trim() }.firstOrNull { isRealIdentity(it) }
+        redact(logs).lineSequence().map { it.trim() }.firstOrNull { isRealIdentity(it) }
 
     /**
      * Every captured line that carries a real reading.
@@ -43,7 +52,7 @@ object ShellLogs {
      * its own takes it out again.
      */
     fun realLines(logs: String): List<String> =
-        logs.lineSequence().map { it.trim() }
+        redact(logs).lineSequence().map { it.trim() }
             .filter { !isPlaceholder(it) }
             .toList()
 

@@ -8,7 +8,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * A single file that holds everything the app knows: the recorded sessions and every setting.
+ * A portable file containing session history and user preferences.
  *
  * It exists so the app never has to be uninstalled to be replaced. Export it before an update,
  * import it afterwards, and the history survives.
@@ -28,7 +28,8 @@ object Backup {
             put("settings", settings.exportAll())
             put("sessions", sessions)
         }
-        val file = File(context.cacheDir, FILE_NAME)
+        val directory = File(context.cacheDir, "backups").apply { mkdirs() }
+        val file = File(directory, FILE_NAME)
         file.writeText(payload.toString())
         return file
     }

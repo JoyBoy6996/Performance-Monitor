@@ -55,7 +55,7 @@ internal class AdbIdentity(context: Context) {
                 val private = KeyFactory.getInstance("RSA")
                     .generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
                 val cert = CertificateFactory.getInstance("X.509")
-                    .generateCertificate(certFile.inputStream())
+                    .let { factory -> certFile.inputStream().use(factory::generateCertificate) }
                 return Identity(KeyPair(cert.publicKey, private), cert)
             }
         }

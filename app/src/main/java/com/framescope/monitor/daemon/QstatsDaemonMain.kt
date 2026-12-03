@@ -1,7 +1,6 @@
 package com.framescope.monitor.daemon
 
 import android.os.Process
-import java.io.File
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -15,8 +14,10 @@ object QstatsDaemonMain {
     @JvmStatic
     fun main(args: Array<String>) {
         val port = valueOf(args, "--port")?.toIntOrNull()?.takeIf { it in 1024..65535 } ?: 27_910
-        val token = valueOf(args, "--token")?.takeIf { it.length >= 32 } ?: DaemonLaunch.newToken().also { generated ->
-            runCatching { File("/data/local/tmp/qstats_daemon.token").writeText(generated) }
+        val token = valueOf(args, "--token")?.takeIf(DaemonLaunch::isToken)
+        if (token == null) {
+            System.err.println("Missing or invalid helper credentials")
+            return
         }
         val stopped = CountDownLatch(1)
         val authenticated = CountDownLatch(1)

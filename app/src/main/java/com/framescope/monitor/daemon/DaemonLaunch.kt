@@ -22,12 +22,14 @@ internal object DaemonLaunch {
     fun newToken(): String {
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+        return DaemonProtocol.hex(bytes)
     }
+
+    fun isToken(token: String) = TOKEN_RE.matches(token)
 
     fun command(port: Int, token: String, packageName: String = "com.qstats.fpsmonitor", apkPath: String? = null): String {
         require(port in 1024..65535) { "Invalid daemon port: $port" }
-        require(TOKEN_RE.matches(token)) { "The daemon token must be 256 bits of hex" }
+        require(isToken(token)) { "The daemon token must be 256 bits of hex" }
         require(packageName.matches(Regex("""[A-Za-z0-9_.]+"""))) { "Invalid package name" }
 
         val apk = apkPath?.let { path ->

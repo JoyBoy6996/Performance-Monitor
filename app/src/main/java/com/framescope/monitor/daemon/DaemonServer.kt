@@ -96,13 +96,15 @@ internal class DaemonServer(
                 // authenticated peer that kept its socket open blocked every
                 // later connection until it disconnected.
                 synchronized(this) {
-                    if (server !== bound) {
+                    if (server !== bound || clients.size >= MAX_CLIENTS) {
                         socket.close()
                     } else {
                         clients.add(socket)
                         thread(name = "qstats-daemon-client", isDaemon = true) {
                             try {
                                 Client(socket).serve()
+                            } catch (_: java.io.IOException) {
+                                // A peer can close at any point during socket setup.
                             } finally {
                                 clients.remove(socket)
                                 runCatching { socket.close() }
@@ -167,10 +169,21 @@ internal class DaemonServer(
         fun serve() {
             socket.soTimeout = 2_000
             val reader = socket.getInputStream().bufferedReader()
+            val authDeadline = System.nanoTime() + 2_000_000_000L
+            var proofSent = false
             try {
                 while (running.get()) {
-                    val line = runCatching { reader.readLine() }.getOrNull() ?: break
+                    val line = runCatching {
+                        reader.readBoundedLine(DaemonProtocol.MAX_COMMAND_LENGTH,
+                            if (authenticated) null else authDeadline)
+                    }.getOrNull() ?: break
                     when {
+                        !authenticated && !proofSent && line.startsWith(DaemonProtocol.PROVE_PREFIX) -> {
+                            val proof = DaemonProtocol.proof(token, line.removePrefix(DaemonProtocol.PROVE_PREFIX))
+                            send(proof ?: DaemonProtocol.ERROR)
+                            if (proof == null) break
+                            proofSent = true
+                        }
                         line.startsWith(DaemonProtocol.HEALTH_AUTH_PREFIX) -> {
                             val offered = line.removePrefix(DaemonProtocol.HEALTH_AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
                             if (MessageDigest.isEqual(token.toByteArray(StandardCharsets.UTF_8), offered)) {
@@ -188,7 +201,7 @@ internal class DaemonServer(
                         line.startsWith(DaemonProtocol.AUTH_PREFIX) -> {
                             val offered = line.removePrefix(DaemonProtocol.AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
                             val expected = token.toByteArray(StandardCharsets.UTF_8)
-                            if (authenticated || MessageDigest.isEqual(expected, offered)) {
+                            if (MessageDigest.isEqual(expected, offered)) {
                                 authenticated = true
                                 onAuthenticated()
                                 socket.soTimeout = 0
@@ -223,5 +236,9 @@ internal class DaemonServer(
                 feed?.interrupt()
             }
         }
+    }
+
+    private companion object {
+        const val MAX_CLIENTS = 8
     }
 }

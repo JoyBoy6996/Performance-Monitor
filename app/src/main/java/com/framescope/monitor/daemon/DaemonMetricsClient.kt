@@ -32,7 +32,7 @@ class DaemonMetricsClient {
     private var worker: Thread? = null
 
     @Synchronized
-    fun start(port: Int, token: String) {
+    fun start(port: Int, token: String, requireProof: Boolean = false) {
         if (running.get()) return
         val running = AtomicBoolean(true)
         this.running = running
@@ -58,10 +58,11 @@ class DaemonMetricsClient {
                 try {
                     val writer = socket.getOutputStream().bufferedWriter()
                     val reader = socket.getInputStream().bufferedReader()
+                    if (requireProof) DaemonProtocol.verifyPeer(reader, writer, token)
                     writer.write("${DaemonProtocol.AUTH_PREFIX}$token")
                     writer.newLine()
                     writer.flush()
-                    if (reader.readLine() != DaemonProtocol.OK) {
+                    if (reader.readBoundedLine(DaemonProtocol.MAX_COMMAND_LENGTH) != DaemonProtocol.OK) {
                         _connected.value = false
                         // A rejected token must not become a tight reconnect loop.
                         runCatching { socket.close() }
@@ -71,7 +72,7 @@ class DaemonMetricsClient {
                     _frame.value = null
                     _connected.value = true
                     while (running.get()) {
-                        val line = reader.readLine() ?: break
+                        val line = reader.readBoundedLine(DaemonProtocol.MAX_FRAME_LENGTH) ?: break
                         DaemonProtocol.decode(line)?.let {
                             if (recordingFrames.accept(it)) _frame.value = it
                         }

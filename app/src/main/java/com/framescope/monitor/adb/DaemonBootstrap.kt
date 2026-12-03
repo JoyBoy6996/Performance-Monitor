@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import com.framescope.monitor.core.AppSettings
+import com.framescope.monitor.core.ShellLogs
 import com.framescope.monitor.daemon.DaemonLaunch
 import com.framescope.monitor.daemon.DaemonProtocol
+import com.framescope.monitor.daemon.readBoundedLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.NonCancellable
@@ -93,6 +95,7 @@ class DaemonBootstrap(
 
     /** Step 2: the notification reply arrives here. */
     fun pairWithCode(code: String) {
+        if (code.length != 6 || code.any { it !in '0'..'9' }) return
         val port = pairingPort ?: run {
             fail("The pairing window closed. Tap Pair again and enter the fresh code.")
             return
@@ -103,9 +106,14 @@ class DaemonBootstrap(
         scope.launch {
             try {
                 val session = AdbSession(context)
-                val paired = session.pair(AdbSession.LOOPBACK, port, code)
+                val paired = try {
+                    session.pair(AdbSession.LOOPBACK, port, code)
+                } finally {
+                    runCatching { session.disconnect() }
+                }
                 if (!paired) fail("The pairing code was rejected")
                 else {
+                    pairingPort = null
                     settings.daemonPaired.value = true
                     settings.setupCompleted.value = true
                     DaemonNotifier.clear(context)
@@ -114,7 +122,7 @@ class DaemonBootstrap(
                     return@launch
                 }
             } catch (e: Exception) {
-                fail(e.message ?: "Pairing failed")
+                fail("Pairing failed. Open a fresh pairing window and retry.")
             }
         }
     }
@@ -154,11 +162,12 @@ class DaemonBootstrap(
                     socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
                     socket.soTimeout = 2_000
                     val writer = socket.getOutputStream().bufferedWriter()
+                    val reader = socket.getInputStream().bufferedReader()
+                    DaemonProtocol.verifyPeer(reader, writer, token)
                     writer.write(DaemonProtocol.HEALTH_AUTH_PREFIX + token)
                     writer.newLine()
                     writer.flush()
-                    val reader = socket.getInputStream().bufferedReader()
-                    val response = reader.readLine() ?: error("Helper closed the connection")
+                    val response = reader.readBoundedLine(2048) ?: error("Helper closed the connection")
                     check(response != DaemonProtocol.ERROR) { "Helper rejected the health request" }
                     val health = org.json.JSONObject(response)
                     check(health.optString("type") == "health" &&
@@ -214,17 +223,22 @@ class DaemonBootstrap(
     private suspend fun activate(apk: String? = null, shell: suspend (String) -> String) {
         val previousPort = settings.daemonPort.value
         val previousToken = settings.daemonToken.value
+        val previousRequiresProof = settings.daemonRequiresProof.value
         val candidate = launchVerifiedDaemon(::availableDaemonPort, DaemonLaunch::newToken,
             launch = { port, token -> shell(DaemonLaunch.command(port, token, context.packageName, apk)) },
             readLog = { port -> shell("tail -c 3000 ${DaemonLaunch.logPath(port)}") },
             verify = ::verifyDaemon,
-            retire = ::retireDaemon)
+            retire = { port, token -> retireDaemon(port, token, requireProof = true) })
         // No suspension between verification and publishing the new credentials.
-        settings.daemonPort.value = candidate.first
-        settings.daemonToken.value = candidate.second
+        try {
+            settings.saveDaemonConnection(candidate.first, candidate.second)
+        } catch (failure: Exception) {
+            retireDaemon(candidate.first, candidate.second, requireProof = true)
+            throw failure
+        }
         settings.setupCompleted.value = true
         _state.value = DaemonSetupState.ACTIVE
-        retireDaemon(previousPort, previousToken)
+        retireDaemon(previousPort, previousToken, previousRequiresProof)
     }
 
     internal fun close() {
@@ -234,28 +248,30 @@ class DaemonBootstrap(
     private fun availableDaemonPort(): Int =
         java.net.ServerSocket(0, 1, InetAddress.getByName(AdbSession.LOOPBACK)).use { it.localPort }
 
-    private fun retireDaemon(port: Int, token: String) {
-        if (token.length >= 32 && port in 1024..65535) stopPreviousDaemon(port, token)
+    private fun retireDaemon(port: Int, token: String, requireProof: Boolean) {
+        if (token.length >= 32 && port in 1024..65535) stopPreviousDaemon(port, token, requireProof)
     }
 
     /** Asks a running daemon to STOP with its saved token, if it still answers. */
-    private fun stopPreviousDaemon(port: Int, token: String): Boolean = runCatching {
+    private fun stopPreviousDaemon(port: Int, token: String, requireProof: Boolean): Boolean = runCatching {
         Socket().use { socket ->
             socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
             socket.soTimeout = 1_000
             val writer = socket.getOutputStream().bufferedWriter()
+            val reader = socket.getInputStream().bufferedReader()
+            if (requireProof) DaemonProtocol.verifyPeer(reader, writer, token)
             writer.write("${DaemonProtocol.AUTH_PREFIX}$token")
             writer.newLine()
             writer.write(DaemonProtocol.STOP)
             writer.newLine()
             writer.flush()
-            socket.getInputStream().bufferedReader().readLine() == DaemonProtocol.OK
+            reader.readBoundedLine(DaemonProtocol.MAX_COMMAND_LENGTH) == DaemonProtocol.OK
         }
     }.getOrDefault(false)
 
     private fun fail(reason: String) {
         _state.value = DaemonSetupState.FAILED
-        _message.value = reason
+        _message.value = ShellLogs.redact(reason)
         busy.set(false)
     }
 
@@ -304,7 +320,7 @@ internal suspend fun launchVerifiedDaemon(
                     cleanupCandidate = false
                     return@repeat
                 }
-                error("Activation failed: ${e.message}\n" + log.ifBlank { "No startup log was available." })
+                error(ShellLogs.redact("Activation failed: ${e.message}\n" + log.ifBlank { "No startup log was available." }))
             }
             currentCoroutineContext().ensureActive()
             cleanupCandidate = false

@@ -266,8 +266,6 @@ internal class DaemonFpsCollector {
     private var candidateIndex = 0
     private var idleTicks = 0
     private var lastPresentNs = Long.MIN_VALUE
-    private var lastFrames = -1L
-    private var lastFramesAtMs = 0L
 
     var epoch = 0L
         private set
@@ -301,7 +299,6 @@ internal class DaemonFpsCollector {
             candidateIndex = 0
             idleTicks = 0
             lastPresentNs = Long.MIN_VALUE
-            lastFrames = -1L
         }
 
         if (pkg.isNullOrBlank()) return null
@@ -372,25 +369,8 @@ internal class DaemonFpsCollector {
         return parseLayerLatencies("@@@$name\n$dump").firstOrNull()?.presents.orEmpty()
     }
 
-    /** The device-wide counter is the lobby fallback when no layer presents. */
-    private fun globalFrames(): Pair<Float, Float>? {
-        val dump = shell("dumpsys", "SurfaceFlinger", "--timestats", "-dump")
-        val frames = FRAMES_RE.find(dump)?.groupValues?.get(1)?.toLongOrNull() ?: return null
-        val now = System.currentTimeMillis()
-        val previous = lastFrames
-        val since = now - lastFramesAtMs
-        lastFrames = frames
-        lastFramesAtMs = now
-        if (previous < 0L || frames < previous || since !in 500L..3_000L) return null
-        val fps = (frames - previous) * 1_000f / since
-        return fps.takeIf { it in 20f..500f }?.let { it to (1000f / it) }
-    }
-
     private fun shell(vararg command: String): String = boundedDaemonCommand(*command)
 
-    companion object {
-        private val FRAMES_RE = Regex("""totalFrames\s*=\s*(\d+)""")
-    }
 }
 
 

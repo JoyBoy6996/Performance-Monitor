@@ -561,12 +561,7 @@ private fun PillPreview(
                     }
                 }
             }
-            Spacer(Modifier.width(Space.md))
-            Text(
-                text = "Drag it anywhere. Tap it to show or hide the frame time.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
         }
         Text(
             text = caption,

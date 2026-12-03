@@ -63,23 +63,8 @@ class Pref<T> internal constructor(
 class AppSettings(context: Context) {
 
     private val sp = context.getSharedPreferences(PORTABLE_PREFS, Context.MODE_PRIVATE)
-    private val local = context.getSharedPreferences("framescope_device", Context.MODE_PRIVATE).also { device ->
-        // Commit the local copy before removing legacy values. If upgrading is
-        // interrupted, a completed copy wins on retry.
-        val values = sp.all
-        if (LOCAL_KEYS.any(values::containsKey)) {
-            val write = device.edit()
-            LOCAL_KEYS.filterNot(device::contains).forEach { key ->
-                when (key) {
-                    "daemon_port" -> (values[key] as? Int)?.takeIf { it in 1024..65535 }
-                        ?.let { write.putInt(key, it) }
-                    "daemon_token" -> (values[key] as? String)?.takeIf(TOKEN::matches)
-                        ?.let { write.putString(key, it) }
-                    "setup_completed", "daemon_paired" -> (values[key] as? Boolean)?.let { write.putBoolean(key, it) }
-                }
-            }
-            if (write.commit()) removeLegacyConnectionSettings(sp)
-        }
+    private val local = context.getSharedPreferences(DEVICE_PREFS, Context.MODE_PRIVATE).also {
+        migrateLegacyConnectionSettings(sp, it)
     }
 
     /**
@@ -242,13 +227,32 @@ class AppSettings(context: Context) {
 
     companion object {
         internal const val PORTABLE_PREFS = "framescope"
+        internal const val DEVICE_PREFS = "framescope_device"
         private val LOCAL_KEYS = listOf("setup_completed", "daemon_paired", "daemon_port", "daemon_token", "daemon_requires_proof")
         private val TOKEN = Regex("[0-9a-fA-F]{64}")
 
-        internal fun removeLegacyConnectionSettings(prefs: SharedPreferences) {
+        @Synchronized
+        internal fun migrateLegacyConnectionSettings(prefs: SharedPreferences, device: SharedPreferences): Boolean {
+            val values = prefs.all
+            if (LOCAL_KEYS.none(values::containsKey)) return true
+            // Keep the local copy if upgrading is interrupted after its commit.
+            val write = device.edit()
+            LOCAL_KEYS.filterNot(device::contains).forEach { key ->
+                when (key) {
+                    "daemon_port" -> (values[key] as? Int)?.takeIf { it in 1024..65535 }
+                        ?.let { write.putInt(key, it) }
+                    "daemon_token" -> (values[key] as? String)?.takeIf(TOKEN::matches)
+                        ?.let { write.putString(key, it) }
+                    "setup_completed", "daemon_paired" -> (values[key] as? Boolean)?.let { write.putBoolean(key, it) }
+                }
+            }
+            return write.commit() && removeLegacyConnectionSettings(prefs)
+        }
+
+        internal fun removeLegacyConnectionSettings(prefs: SharedPreferences): Boolean {
             val editor = prefs.edit()
             LOCAL_KEYS.forEach(editor::remove)
-            editor.commit()
+            return editor.commit()
         }
     }
 }

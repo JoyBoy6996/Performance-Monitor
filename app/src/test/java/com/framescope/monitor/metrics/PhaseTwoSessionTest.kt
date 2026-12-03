@@ -111,6 +111,56 @@ class PhaseTwoSessionTest {
         }
     }
 
+    @Test fun migrationFailureLeavesNoPartialImportAndRetriesAfterRestart() {
+        runBlocking {
+            // Create the schema, then emulate an upgrade that has not migrated JSON yet.
+            SessionStore(context)
+            val dir = File(context.filesDir, "sessions").apply { mkdirs() }
+            File(dir, "a.json").writeText("""{"id":"first","fpsSeries":[60]}""")
+            File(dir, "b.json").writeText("""{"id":"blocked","fpsSeries":[30]}""")
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                it.delete("session_metadata", "key = ?", arrayOf("legacy_json_migrated"))
+                it.execSQL("CREATE TRIGGER reject_migration BEFORE INSERT ON session_records WHEN NEW.id = 'blocked' BEGIN SELECT RAISE(ABORT, 'test migration failure'); END")
+            }
+            assertTrue(SessionStore(context).sessions.value.isEmpty())
+            assertEquals(2, dir.listFiles()!!.size)
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                it.execSQL("DROP TRIGGER reject_migration")
+            }
+            assertEquals(setOf("first", "blocked"), SessionStore(context).sessions.value.map { it.id }.toSet())
+        }
+    }
+
+    @Test fun restartedElapsedClockDoesNotContinueInterruptedSessions() {
+        runBlocking {
+            val store = SessionStore(context)
+            store.checkpoint(checkpoint()).await()
+            val restarted = SessionStore(context)
+            var elapsed = 100L
+            val logger = SessionLogger(restarted, { 10L }, { elapsed })
+            logger.start("game", "Game", null)
+            logger.onSample(FpsState(fps = 60f, frameTimeMs = 16f, valid = true), SystemMetrics(), 60)
+            elapsed += 600
+            val record = logger.stop(60)!!
+            assertEquals(600L, record.durationMs)
+            assertNotEquals("run", record.id)
+            assertTrue(record.frameIntervalsNs.isEmpty())
+            val interrupted = restarted.sessions.value.first { it.id == "run" }
+            assertEquals(5000L, interrupted.durationMs)
+        }
+    }
+
+    @Test fun boundedSummaryMarksTruncationAndKeepsDuration() {
+        val logger = SessionLogger(SessionStore(context), { 1000L }, { 100L }, summarySampleLimit = 2)
+        logger.start("game", "Game", null)
+        for (fps in listOf(40f, 50f, 60f)) {
+            logger.onSample(FpsState(fps = fps, frameTimeMs = 16f, valid = true), SystemMetrics(), 60)
+        }
+        val record = logger.stop(60)!!
+        assertTrue(record.sampleHistoryTruncated)
+        assertEquals(50f, record.minFps, 0f)
+    }
+
     @Test fun restoreSeparatesValidDuplicatesMalformedAndSettingsOnly() {
         runBlocking {
             val store = SessionStore(context)

@@ -135,7 +135,8 @@ data class SecondBucket(
 class SessionLogger(
     private val store: SessionStore,
     private val wallTimeMs: () -> Long = System::currentTimeMillis,
-    private val elapsedTimeMs: () -> Long = android.os.SystemClock::elapsedRealtime
+    private val elapsedTimeMs: () -> Long = android.os.SystemClock::elapsedRealtime,
+    private val summarySampleLimit: Int = MAX_SUMMARY_SAMPLES
 ) {
 
     @Volatile
@@ -158,7 +159,7 @@ class SessionLogger(
     private val samples = ArrayDeque<SessionSample>()
     private val pendingSamples = ArrayDeque<SessionSample>()
     private var nextOrdinal = 0L
-    private var nextCheckpointAtMs = 5_000L
+    private var nextCheckpointAtMs = 0L
     private var checkpointWrite: kotlinx.coroutines.Job? = null
     private var persistedIntervals = 0
     private var historyTruncated = false
@@ -241,7 +242,7 @@ class SessionLogger(
         samples.clear()
         pendingSamples.clear()
         nextOrdinal = 0L
-        nextCheckpointAtMs = 5_000L
+        nextCheckpointAtMs = 0L
         checkpointWrite = null
         persistedIntervals = 0
         historyTruncated = false
@@ -397,7 +398,7 @@ class SessionLogger(
             if (capChanges.size == MAX_SUMMARY_BUCKETS) { historyTruncated = true; capChanges.removeAt(0) }
             capChanges.add(
                 CapChange(
-                    second = ((now) / 1000L).toInt().coerceAtLeast(0),
+                    second = (now / 1000L).toInt().coerceAtLeast(0),
                     fromFps = lastCapFps,
                     toFps = capFps,
                     thermalStatus = thermalStatus,
@@ -411,22 +412,22 @@ class SessionLogger(
         }
 
         val sample = SessionSample(
-                sessionId = currentSessionId,
-                timestamp = now,
-                fps = fps,
-                frameTimeMs = frameTime,
-                cpuPercent = cpu,
-                gpuFreqMHz = gpuFreq,
-                thermalMaxC = temp,
-                batteryLevel = battery,
-                ramPercent = ram,
-                thermalStatus = thermalStatus,
-                powerWatts = powerWatts,
-                ordinal = nextOrdinal++,
-                measuredPackage = fpsState.appPackage ?: currentPackage,
-                source = fpsState.sourceKind.name
+            sessionId = currentSessionId,
+            timestamp = now,
+            fps = fps,
+            frameTimeMs = frameTime,
+            cpuPercent = cpu,
+            gpuFreqMHz = gpuFreq,
+            thermalMaxC = temp,
+            batteryLevel = battery,
+            ramPercent = ram,
+            thermalStatus = thermalStatus,
+            powerWatts = powerWatts,
+            ordinal = nextOrdinal++,
+            measuredPackage = fpsState.appPackage ?: currentPackage,
+            source = fpsState.sourceKind.name
         )
-        if (samples.size == MAX_SUMMARY_SAMPLES) {
+        if (samples.size == summarySampleLimit) {
             samples.removeFirst()
             historyTruncated = true
         }

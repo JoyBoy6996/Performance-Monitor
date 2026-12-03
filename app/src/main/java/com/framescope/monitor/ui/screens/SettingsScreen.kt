@@ -605,7 +605,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelLarge
                 )
                 if (helperSaved && !helperProof) {
-                    Text("Saved legacy helper. Activate again with Shizuku or Wireless ADB to use helper identity verification.")
+                    Text("The saved helper needs reactivation. Use Shizuku or Wireless ADB to create a verified connection.")
                 } else if (connection == HelperConnection.AUTHENTICATION_FAILED) {
                     Text("Activate again. Grant Shizuku access or re-pair Wireless ADB if Android rejects its key.")
                 }
@@ -1233,6 +1233,7 @@ internal fun helperStatusLabel(
     !monitoring -> "Monitoring idle · credentials saved"
     connection == HelperConnection.CONNECTED && !proof -> "Legacy helper connected"
     connection == HelperConnection.CONNECTED -> "Verified helper connected"
+    !proof -> "Legacy helper · reactivate"
     connection == HelperConnection.IDLE -> "Helper subscription idle"
     else -> connection.label
 }

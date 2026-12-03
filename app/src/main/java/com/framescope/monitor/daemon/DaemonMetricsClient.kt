@@ -40,7 +40,7 @@ class DaemonMetricsClient {
     private var worker: Thread? = null
 
     @Synchronized
-    fun start(port: Int, token: String, requireProof: Boolean = false) {
+    fun start(port: Int, token: String) {
         if (running.get()) return
         val running = AtomicBoolean(true)
         this.running = running
@@ -70,13 +70,11 @@ class DaemonMetricsClient {
                 try {
                     val writer = socket.getOutputStream().bufferedWriter()
                     val reader = socket.getInputStream().bufferedReader()
-                    if (requireProof) {
-                        try {
-                            DaemonProtocol.verifyPeer(reader, writer, token)
-                        } catch (_: java.io.IOException) {
-                            if (running.get()) _connection.value = HelperConnection.AUTHENTICATION_FAILED
-                            throw java.io.IOException("Helper authentication failed")
-                        }
+                    try {
+                        DaemonProtocol.verifyPeer(reader, writer, token)
+                    } catch (_: java.io.IOException) {
+                        if (running.get()) _connection.value = HelperConnection.AUTHENTICATION_FAILED
+                        throw java.io.IOException("Helper authentication failed")
                     }
                     writer.write("${DaemonProtocol.AUTH_PREFIX}$token")
                     writer.newLine()

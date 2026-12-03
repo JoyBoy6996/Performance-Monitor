@@ -31,7 +31,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -200,101 +207,80 @@ class MetricsEngine(
     val measuredLayer: StateFlow<String?> = _measuredLayer.asStateFlow()
 
 
-    private var fpsJob: Job? = null
-    private var nativeJob: Job? = null
-    private var privilegedJob: Job? = null
-    private var cpuJob: Job? = null
-
-    /**
-     * Wakes the frame rate loop up.
-     *
-     * The loop waits between two samples so a slow command cannot pile up.
-     * When the measurement is turned on the wait has to end at once: the
-     * overlay appears with "-- FPS" on it and that is not a reading.
-     */
+    private var monitoringJob: Job? = null
     private val wakeUp = MutableStateFlow(0)
+    private val _monitoring = MutableStateFlow(false)
+    val monitoring: StateFlow<Boolean> = _monitoring.asStateFlow()
 
-    /** Set while the first sample of a fresh measurement is still missing. */
-    private var freshStart = false
-
-    /**
-     * The watcher of the measurement switch.
-     *
-     * It is started with the engine and not while the engine is built: a
-     * coroutine that starts in the constructor runs on another thread at once,
-     * and a field of the engine that has not been given its value yet is still
-     * null. Reading it there took the whole app down on the first frame after
-     * the launch.
-     */
-    private var switchWatcher: Job? = null
-
-    /** The number of times the frame rate loop was woken up. */
     internal fun wakeUpCount(): Int = wakeUp.value
 
-    /**
-     * Turns the measurement on and takes the first sample at once.
-     *
-     * This is the one action that turns the measurement on. The overlay, the
-     * Resume button and the quick settings tile all come through here, so they
-     * cannot drift apart.
-     */
     fun startMeasurement() {
         settings.measurementEnabled.value = true
-        freshStart = true
-        wakeUp.value = wakeUp.value + 1
+        wakeUp.value++
     }
 
-    /**
-     * Turns the measurement off.
-     *
-     * The overlay and the measurement are one thing to the user: with the
-     * overlay gone there is nothing to show the frame rate on, and a sampler
-     * that keeps asking SurfaceFlinger for counters is work the phone does
-     * for nothing.
-     *
-     * A running recording is left alone. It keeps its own state and it stops
-     * receiving frames; it is not closed behind the user's back.
-     */
     fun stopMeasurement() {
         settings.measurementEnabled.value = false
-        freshStart = false
-        wakeUp.value = wakeUp.value + 1
     }
 
-    fun start() {
-        if (switchWatcher == null) {
-            // Turning the measurement on has to end the wait of the frame rate
-            // loop at once, wherever the switch was touched: the overlay, the
-            // Resume button of the Monitor tab or the Setup screen.
-            switchWatcher = scope.launch {
-                settings.measurementEnabled.flow.collect { enabled ->
-                    // Nothing that happens in here may take the app down. The
-                    // frame rate of a game is worth less than the game.
-                    runCatching {
-                        if (enabled) {
-                            freshStart = true
-                            wakeUp.value = wakeUp.value + 1
+    fun start() = start(settings.measurementEnabled.flow.map {
+        MonitoringDemand.of(it, screen = true, overlay = false, recording = false)
+    })
+
+    @Synchronized
+    internal fun start(demand: Flow<MonitoringDemand>) {
+        if (monitoringJob?.isActive == true) return
+        val previous = monitoringJob
+        monitoringJob = scope.launch {
+            previous?.join()
+            demand.monitoringAfterGrace().collectLatest { active ->
+                if (!active) return@collectLatest
+                wakeUp.value++
+                _monitoring.value = true
+                try {
+                    coroutineScope {
+                        launch { fpsLoop() }
+                        launch { nativeLoop() }
+                        launch { privilegedLoop() }
+                        launch { cpuLoop() }
+                        daemonClient?.let { client ->
+                            launch {
+                                combine(settings.daemonPort.flow, settings.daemonToken.flow, ::Pair)
+                                    .collectLatest credentials@{ (port, token) ->
+                                        if (port !in 1024..65535 || token.length < 32) return@credentials
+                                        client.start(port, token)
+                                        try {
+                                            kotlinx.coroutines.awaitCancellation()
+                                        } finally {
+                                            client.stop()
+                                        }
+                                    }
+                            }
                         }
                     }
+                } finally {
+                    _monitoring.value = false
+                    daemonFrame = null
+                    lastDaemonFrameTimestamp = null
+                    fpsSampler.reset()
+                    systemSampler.resetDeltas()
+                    _fps.value = FpsState()
+                    _foregroundApp.value = null
+                    _screenForegroundApp.value = null
+                    _measuredLayer.value = null
+                    _diagnostic.value = null
+                    updateProtectedFlag()
+                    historyBuffer.clear()
+                    _liveHistory.value = historyBuffer.snapshot()
+                    _liveSeries.value = emptyList()
                 }
             }
         }
-        if (fpsJob?.isActive == true) return
-        fpsJob = scope.launch { fpsLoop() }
-        nativeJob = scope.launch { nativeLoop() }
-        privilegedJob = scope.launch { privilegedLoop() }
-        cpuJob = scope.launch { cpuLoop() }
     }
 
+    @Synchronized
     fun stop() {
-        fpsJob?.cancel()
-        nativeJob?.cancel()
-        privilegedJob?.cancel()
-        cpuJob?.cancel()
-        fpsJob = null
-        nativeJob = null
-        privilegedJob = null
-        cpuJob = null
+        monitoringJob?.cancel()
     }
 
     /**
@@ -304,16 +290,18 @@ class MetricsEngine(
      * must never erase the CPU percentage from a recorded match.
      */
     private suspend fun cpuLoop() {
-        while (scope.isActive) {
+        while (currentCoroutineContext().isActive) {
             try {
                 kotlinx.coroutines.withTimeoutOrNull(CPU_LOOP_TIMEOUT_MS) {
-                    systemSampler.sampleCpu()
+                    if (daemonFrame?.cpuPercent == null) systemSampler.sampleCpu() else null
                 }?.let {
                     _cpuPercent.value = it
                     historyBuffer.addCpu(SystemClock.elapsedRealtime(), it)
                     _liveHistory.value = historyBuffer.snapshot()
                     publishSystem()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // A failed read keeps the last real percentage.
             }
@@ -364,7 +352,8 @@ class MetricsEngine(
      * finished, so a slow command cannot pile up.
      */
     private suspend fun fpsLoop() {
-        while (scope.isActive) {
+        var freshStart = true
+        while (currentCoroutineContext().isActive) {
             val started = System.nanoTime()
             val enabled = settings.measurementEnabled.value
 
@@ -410,6 +399,8 @@ class MetricsEngine(
                         _diagnostic.value = "Frame sampler timed out"
                         null
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // A failed poll is a reason, not a silent empty pill.
                     context?.let { CrashLog.write(it, e) }
@@ -500,7 +491,7 @@ class MetricsEngine(
      * These never need Shizuku, so they never stop.
      */
     private suspend fun nativeLoop() {
-        while (scope.isActive) {
+        while (currentCoroutineContext().isActive) {
             val started = System.nanoTime()
             try {
                 collectNative()
@@ -519,7 +510,7 @@ class MetricsEngine(
      * need it are marked as needing it instead of keeping a stale value on screen.
      */
     private suspend fun privilegedLoop() {
-        while (scope.isActive) {
+        while (currentCoroutineContext().isActive) {
             val started = System.nanoTime()
             if (hub.status.value.state == AccessState.READY) {
                 try {
@@ -548,6 +539,8 @@ class MetricsEngine(
                             )
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // Keep the last reading; it is marked stale below.
                 }
@@ -900,26 +893,6 @@ class MetricsEngine(
             device = deviceSnapshot(),
             initialShellLog = telemetryHeaderLine()
         )
-        // The shell identity probe runs at Record time on the SAME uid=2000 Shizuku
-        // UserService as the frame probe. If it answers, it replaces the placeholder
-        // start line and the guessed device facts before the user reads the report.
-        scope.launch {
-            val measured = _foregroundApp.value ?: lastMeasuredPackage.value.orEmpty()
-            val fresh = kotlinx.coroutines.withTimeoutOrNull(PRIVILEGED_SAMPLE_TIMEOUT_MS) {
-                systemSampler.sample(measured, PRIVILEGED_SHELL_TIMEOUT_MS)
-            }
-            if (fresh != null && fresh.telemetryDetail.isNotBlank()) {
-                _privileged.value = fresh
-                startTelemetryRaw = fresh.telemetryRaw
-                publishSystem()
-                sessionLogger.adoptTelemetry(
-                    detail = fresh.telemetryDetail,
-                    platform = fresh.platform,
-                    profile = fresh.performanceProfile,
-                    mode = currentModeLine()
-                )
-            }
-        }
         // A recording is its own heat story: start the peak from the temperature at
         // the moment Record was pressed, not from a hot session earlier today.
         val atStart = _system.value.deviceTemperatureC()

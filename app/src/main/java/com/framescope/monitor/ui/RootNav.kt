@@ -30,6 +30,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +101,23 @@ fun FrameScopeRoot(
     onRequestScreenRecord: () -> Unit = {}
 ) {
     val nav = rememberSaveable(saver = NavState.Saver) { NavState() }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val telemetryPage = nav.openPage == OpenPage.Tools ||
+        (nav.openPage == null && nav.tab in setOf(AppTab.MONITOR, AppTab.OVERLAY))
+    DisposableEffect(lifecycle, telemetryPage, container) {
+        fun publish() {
+            container.visibleTelemetryScreen.value =
+                telemetryPage && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        val observer = LifecycleEventObserver { _, _ -> publish() }
+        lifecycle.addObserver(observer)
+        publish()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            container.visibleTelemetryScreen.value = false
+        }
+    }
 
     // A page inside the app, not a new Activity. Without this the hardware
     // Back key falls through and finishes the whole app from the report of a

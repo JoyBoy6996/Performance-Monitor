@@ -6,6 +6,11 @@ import android.provider.Settings
 import com.framescope.monitor.core.AppSettings
 import com.framescope.monitor.daemon.DaemonLaunch
 import com.framescope.monitor.daemon.DaemonProtocol
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -126,27 +131,12 @@ class DaemonBootstrap(
                     "Start Shizuku and grant Qstats access, then retry."
                 }
                 hub.tryGrantDumpPermission()
-                val previousPort = settings.daemonPort.value
-                val previous = settings.daemonToken.value
-                val port = availableDaemonPort()
-                val token = DaemonLaunch.newToken()
-                val result = hub.execShizukuSetup(DaemonLaunch.command(port, token, context.packageName, context.applicationInfo.sourceDir))
-                check(result.ok) { (result.err + "\n" + result.out).replace(token, "[redacted]").trim().ifBlank { "The helper could not launch." } }
-                try {
-                    verifyDaemon(port, token)
-                } catch (failure: Exception) {
-                    retireDaemon(port, token)
-                    val log = runCatching {
-                        hub.execShizukuSetup("tail -c 3000 /data/local/tmp/qstats_daemon_$port.log").let { it.out + "\n" + it.err }
-                    }.getOrDefault("").replace(token, "[redacted]").trim()
-                    error("Activation failed: ${failure.message}" + "\n" + log.ifBlank { "No startup log was available." })
+                activate(context.applicationInfo.sourceDir) { command ->
+                    hub.execShizukuSetup(command).let { it.out + "\n" + it.err }
                 }
-                retireDaemon(previousPort, previous)
-                settings.daemonPort.value = port
-                settings.daemonToken.value = token
-                settings.setupCompleted.value = true
-                _state.value = DaemonSetupState.ACTIVE
                 _message.value = "Independent helper connected. Check live FPS before stopping Shizuku. Reactivate after reboot or if the helper stops."
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 fail(e.message ?: "Activation failed")
             } finally {
@@ -158,10 +148,11 @@ class DaemonBootstrap(
     private suspend fun verifyDaemon(port: Int, token: String) {
         var lastFailure = "No telemetry frame received"
         repeat(3) {
+            currentCoroutineContext().ensureActive()
             val ready = runCatching {
                 Socket().use { socket ->
                     socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
-                    socket.soTimeout = 15_000
+                    socket.soTimeout = 2_000
                     val writer = socket.getOutputStream().bufferedWriter()
                     writer.write(DaemonProtocol.HEALTH_AUTH_PREFIX + token)
                     writer.newLine()
@@ -199,34 +190,45 @@ class DaemonBootstrap(
                     return@launch
                 }
                 val session = AdbSession(context)
-                if (!session.connect(AdbSession.LOOPBACK, port)) {
-                    fail("ADB refused the connection. Pair again if this phone was reset.")
-                    return@launch
-                }
-                val previousToken = settings.daemonToken.value
-                val previousPort = settings.daemonPort.value
-                val token = DaemonLaunch.newToken()
-                val daemonPort = availableDaemonPort()
-                session.shell(DaemonLaunch.command(daemonPort, token))
                 try {
-                    verifyDaemon(daemonPort, token)
-                } catch (failure: Exception) {
-                    retireDaemon(daemonPort, token)
-                    throw failure
+                    if (!session.connect(AdbSession.LOOPBACK, port)) {
+                        fail("ADB refused the connection. Pair again if this phone was reset.")
+                        return@launch
+                    }
+                    activate { command -> session.shell(command) }
+                    _message.value = "UID 2000 Daemon active — you can turn off Wireless Debugging now."
+                    withContext(Dispatchers.Main) { DaemonNotifier.showStarted(context) }
+                } finally {
+                    runCatching { session.disconnect() }
                 }
-                retireDaemon(previousPort, previousToken)
-                settings.daemonPort.value = daemonPort
-                settings.daemonToken.value = token
-                settings.setupCompleted.value = true
-                _state.value = DaemonSetupState.ACTIVE
-                _message.value = "UID 2000 Daemon active — you can turn off Wireless Debugging now."
-                withContext(Dispatchers.Main) { DaemonNotifier.showStarted(context) }
-                busy.set(false)
-                runCatching { session.disconnect() }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 fail(e.message ?: "The daemon could not be started")
+            } finally {
+                busy.set(false)
             }
         }
+    }
+
+    private suspend fun activate(apk: String? = null, shell: suspend (String) -> String) {
+        val previousPort = settings.daemonPort.value
+        val previousToken = settings.daemonToken.value
+        val candidate = launchVerifiedDaemon(::availableDaemonPort, DaemonLaunch::newToken,
+            launch = { port, token -> shell(DaemonLaunch.command(port, token, context.packageName, apk)) },
+            readLog = { port -> shell("tail -c 3000 ${DaemonLaunch.logPath(port)}") },
+            verify = ::verifyDaemon,
+            retire = ::retireDaemon)
+        // No suspension between verification and publishing the new credentials.
+        settings.daemonPort.value = candidate.first
+        settings.daemonToken.value = candidate.second
+        settings.setupCompleted.value = true
+        _state.value = DaemonSetupState.ACTIVE
+        retireDaemon(previousPort, previousToken)
+    }
+
+    internal fun close() {
+        scope.cancel()
     }
 
     private fun availableDaemonPort(): Int =
@@ -238,7 +240,8 @@ class DaemonBootstrap(
 
     /** Asks a running daemon to STOP with its saved token, if it still answers. */
     private fun stopPreviousDaemon(port: Int, token: String): Boolean = runCatching {
-        Socket(InetAddress.getByName(AdbSession.LOOPBACK), port).use { socket ->
+        Socket().use { socket ->
+            socket.connect(java.net.InetSocketAddress(AdbSession.LOOPBACK, port), 500)
             socket.soTimeout = 1_000
             val writer = socket.getOutputStream().bufferedWriter()
             writer.write("${DaemonProtocol.AUTH_PREFIX}$token")
@@ -265,4 +268,50 @@ class DaemonBootstrap(
             }
         }
     }
+}
+
+
+/** Retry only a bind conflict reported by the candidate. Each attempt gets fresh credentials. */
+internal suspend fun launchVerifiedDaemon(
+    allocatePort: () -> Int,
+    newToken: () -> String,
+    launch: suspend (Int, String) -> String,
+    readLog: suspend (Int) -> String,
+    verify: suspend (Int, String) -> Unit,
+    retire: (Int, String) -> Unit
+): Pair<Int, String> {
+    repeat(3) {
+        currentCoroutineContext().ensureActive()
+        val port = allocatePort()
+        val token = newToken()
+        var cleanupCandidate = true
+        try {
+            val output = launch(port, token)
+            if (output.lineSequence().any { it.trim() == DaemonLaunch.PORT_CONFLICT }) {
+                cleanupCandidate = false
+                return@repeat
+            }
+            check(output.lineSequence().any { it.trim() == DaemonLaunch.LAUNCHED }) {
+                output.replace(token, "[redacted]").trim().ifBlank { "The helper could not launch." }
+            }
+            try {
+                verify(port, token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val log = readLog(port).replace(token, "[redacted]").trim()
+                if (log.lineSequence().any { it.trim() == DaemonLaunch.PORT_CONFLICT }) {
+                    cleanupCandidate = false
+                    return@repeat
+                }
+                error("Activation failed: ${e.message}\n" + log.ifBlank { "No startup log was available." })
+            }
+            currentCoroutineContext().ensureActive()
+            cleanupCandidate = false
+            return port to token
+        } finally {
+            if (cleanupCandidate) withContext(NonCancellable) { retire(port, token) }
+        }
+    }
+    error("Helper could not bind a port after 3 attempts")
 }

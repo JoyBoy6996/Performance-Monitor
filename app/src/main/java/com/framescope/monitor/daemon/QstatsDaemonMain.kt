@@ -19,9 +19,23 @@ object QstatsDaemonMain {
             runCatching { File("/data/local/tmp/qstats_daemon.token").writeText(generated) }
         }
         val stopped = CountDownLatch(1)
-        val server = DaemonServer(port, token, onStopRequested = { stopped.countDown() })
+        val authenticated = CountDownLatch(1)
+        val server = DaemonServer(port, token,
+            onAuthenticated = { authenticated.countDown() },
+            onStopRequested = { stopped.countDown() })
         Runtime.getRuntime().addShutdownHook(Thread { server.stop() })
-        server.start()
+        try {
+            server.start()
+        } catch (failure: java.net.BindException) {
+            if (!failure.message.orEmpty().contains("in use", ignoreCase = true)) throw failure
+            println(DaemonLaunch.PORT_CONFLICT)
+            return
+        }
+        if ("--startup-lease" in args &&
+            !authenticated.await(25, java.util.concurrent.TimeUnit.SECONDS)) {
+            server.stop()
+            return
+        }
         println("Qstats daemon active: uid=${Process.myUid()} port=$port")
         // app_process keeps running until the process is killed or STOP arrives.
         // A latch blocks without joining the current thread to itself.

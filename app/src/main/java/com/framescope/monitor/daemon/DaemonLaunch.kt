@@ -11,6 +11,11 @@ import java.security.SecureRandom
  * command.
  */
 internal object DaemonLaunch {
+    const val PORT_CONFLICT = "qstats-daemon-port-conflict"
+    const val LAUNCHED = "qstats-daemon-launched"
+
+    fun logPath(port: Int) = "/data/local/tmp/qstats_daemon_$port.log"
+
     private val TOKEN_RE = Regex("""[0-9a-fA-F]{64}""")
 
     /** A new 256-bit token for every launch; the app saves it with the port. */
@@ -33,15 +38,15 @@ internal object DaemonLaunch {
             if (apk != null) append("APK=$apk; ")
             else append("APK=$(pm path $packageName | head -n 1 | cut -d: -f2); ")
             append("test -r \"\$APK\" || { echo 'Installed APK is not readable' >&2; exit 1; }; ")
-            append("LOG=/data/local/tmp/qstats_daemon_$port.log; ")
+            append("LOG=${logPath(port)}; ")
             append("umask 077; : >\"\$LOG\" || { echo 'Cannot create daemon log in /data/local/tmp' >&2; exit 1; }; ")
             append("export CLASSPATH=\"\$APK\"; ")
             append("if command -v setsid >/dev/null 2>&1; then DETACH=setsid; else DETACH=; fi; ")
             append("(trap '' HUP; exec \$DETACH /system/bin/app_process /system/bin ")
-            append("com.qstats.fpsmonitor.daemon.QstatsDaemonMain --port $port --token $token")
+            append("com.qstats.fpsmonitor.daemon.QstatsDaemonMain --port $port --token $token --startup-lease")
             append(") >\"\$LOG\" 2>&1 </dev/null & ")
             append("PID=\$!; sleep 1; ")
-            append("if kill -0 \$PID 2>/dev/null; then echo qstats-daemon-launched; ")
+            append("if kill -0 \$PID 2>/dev/null; then echo $LAUNCHED; ")
             append("else cat \"\$LOG\" >&2; echo 'Daemon exited during startup' >&2; exit 1; fi")
         }
     }

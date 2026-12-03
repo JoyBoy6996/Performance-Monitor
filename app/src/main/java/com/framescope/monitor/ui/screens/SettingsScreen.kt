@@ -144,6 +144,8 @@ fun SettingsScreen(
     val daemonState by container.daemon.state.collectAsState()
     val daemonMessage by container.daemon.message.collectAsState()
     val daemonConnected by container.daemonClient.connected.collectAsState()
+    val telemetryRunning by container.engine.monitoring.collectAsState()
+    val helperToken by settings.daemonToken.flow.collectAsState()
     val daemonPaired by settings.daemonPaired.flow.collectAsState()
     var manualPairingPort by remember { mutableStateOf("") }
     var manualConnectPort by remember { mutableStateOf("") }
@@ -601,7 +603,11 @@ fun SettingsScreen(
                     onClick = { container.daemon.startWithShizuku(container.hub) }
                 ) { Text("Activate monitoring") }
                 Text(
-                    if (daemonConnected) "Helper connected" else "Helper disconnected · activation may be needed",
+                    when {
+                        daemonConnected -> "Helper connected"
+                        !telemetryRunning && helperToken.isNotBlank() -> "Telemetry idle · helper credentials saved"
+                        else -> "Helper disconnected · activation may be needed"
+                    },
                     style = MaterialTheme.typography.labelLarge
                 )
                 if (daemonMessage.isNotBlank()) Text(daemonMessage)

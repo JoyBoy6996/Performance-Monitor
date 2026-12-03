@@ -139,9 +139,9 @@ fun OverlayScreen(
                                 permissionRequired -> "Overlay could not start"
                                 passThrough -> "Touch pass-through is on"
                                 style.equals("PILL", ignoreCase = true) && pillTapToRecord ->
-                                    "Drag to move · Tap to start or stop recording"
-                                style.equals("PILL", ignoreCase = true) -> "Drag to move"
-                                else -> "Drag to move · Tap to collapse"
+                                    "Drag widget to move · Tap to start or stop recording"
+                                style.equals("PILL", ignoreCase = true) -> "Drag widget to move"
+                                else -> "Drag widget to move · Tap to collapse"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

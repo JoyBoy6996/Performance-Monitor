@@ -1,4 +1,5 @@
 package com.framescope.monitor.ui.screens
+import com.framescope.monitor.core.recordingQuality
 
 import android.content.ContentValues
 import android.content.Context
@@ -482,16 +483,18 @@ private class SceneReportRenderer(
             text(stamp, x1, y0 + 8f, label)
             text("Duration: ${duration(session.durationMs)}", x1, y0 + 38f, label)
             label.textAlign = Paint.Align.LEFT
+            val quality = session.recordingQuality().joinToString(" · ")
+            text(fit(quality, (x1 - x0) - 135f, label), x0 + 120f, y0 + 46f, label)
 
             val jitter = session.jitterMs?.let { value ->
                 session.avgFrameTimeMs.takeIf { it > 0f }?.let { value / it * 100f }
             }
             val cells: List<Triple<String, String, String>> = listOf(
-                Triple("MAX", fmt(session.maxFps, 1), "FPS"),
-                Triple("MIN", fmt(session.minFps, 1), "FPS"),
-                Triple("AVG", fmt(session.avgFps, 1), "FPS"),
+                Triple("MAX", fmt(session.maxFps.takeIf { it > 0 }, 1), "FPS"),
+                Triple("MIN", fmt(session.minFps.takeIf { it > 0 }, 1), "FPS"),
+                Triple("AVG", fmt(session.avgFps.takeIf { it > 0 }, 1), "FPS"),
                 Triple("JITTER", fmt(jitter, 1) + "%", "Variance"),
-                Triple("1% SAMPLE LOW", fmt(session.low1Percent, 1), "FPS"),
+                Triple("1% SAMPLE LOW", fmt(session.low1Percent.takeIf { it > 0 }, 1), "FPS"),
                 Triple("AVG", fmt(avgSoc(session), 1), "SOC(°C)"),
                 Triple("MAX", fmt(maxBattery(session), 1), "Battery(°C)"),
                 Triple("AVG", fmt(session.avgPowerW, 2), "Power(W)")
@@ -963,6 +966,8 @@ object SessionShare {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(send, "Share session PDF"))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "Session export failed", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -975,6 +980,7 @@ object SessionShare {
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, name)
                     put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
                     put(
                         MediaStore.Downloads.RELATIVE_PATH,
                         "${Environment.DIRECTORY_DOWNLOADS}/FrameScope"
@@ -984,8 +990,16 @@ object SessionShare {
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
                 )
                 uri?.let { target ->
-                    context.contentResolver.openOutputStream(target)?.use {
-                        buildPdf(context, session, it)
+                    try {
+                        checkNotNull(context.contentResolver.openOutputStream(target)).use {
+                            buildPdf(context, session, it)
+                        }
+                        context.contentResolver.update(target, ContentValues().apply {
+                            put(MediaStore.Downloads.IS_PENDING, 0)
+                        }, null, null)
+                    } catch (failure: Exception) {
+                        context.contentResolver.delete(target, null, null)
+                        throw failure
                     }
                 }
             }
@@ -1001,6 +1015,8 @@ object SessionShare {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(Intent.createChooser(open, "Open session PDF"))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "Session export failed", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1009,7 +1025,7 @@ object SessionShare {
             val bitmap = buildImage(context, session)
             val dir = File(context.filesDir, "exports").apply { mkdirs() }
             val file = File(dir, "Qstats_${safeName(session)}_${session.id}.png")
-            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
@@ -1018,6 +1034,8 @@ object SessionShare {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(send, "Share session image"))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "Session export failed", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 }

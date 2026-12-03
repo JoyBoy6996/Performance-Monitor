@@ -1,4 +1,6 @@
 package com.framescope.monitor.ui.screens
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 import android.Manifest
 import android.content.ClipData
@@ -56,6 +58,7 @@ import com.framescope.monitor.AppContainer
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.framescope.monitor.adb.DaemonSetupState
+import com.framescope.monitor.daemon.HelperConnection
 import com.framescope.monitor.core.Backup
 import com.framescope.monitor.core.ProtectedApps
 import com.framescope.monitor.core.ThemeMode
@@ -145,7 +148,12 @@ fun SettingsScreen(
     val daemonMessage by container.daemon.message.collectAsState()
     val daemonConnected by container.daemonClient.connected.collectAsState()
     val telemetryRunning by container.engine.monitoring.collectAsState()
-    val helperToken by settings.daemonToken.flow.collectAsState()
+    val helperSaved by remember(settings) {
+        settings.daemonToken.flow.map { it.isNotBlank() }.distinctUntilChanged()
+    }.collectAsState(initial = settings.daemonToken.value.isNotBlank())
+    val helperProof by settings.daemonRequiresProof.flow.collectAsState()
+    val connection by container.daemonClient.connection.collectAsState()
+    val helperStatus = helperStatusLabel(measuring, telemetryRunning, helperSaved, helperProof, connection)
     val daemonPaired by settings.daemonPaired.flow.collectAsState()
     var manualPairingPort by remember { mutableStateOf("") }
     var manualConnectPort by remember { mutableStateOf("") }
@@ -315,25 +323,15 @@ fun SettingsScreen(
             Panel(contentPadding = 0.dp) {
                 SettingRow(
                     title = "Shell Daemon (No PC)",
-                    supporting = when {
-                        daemonConnected ->
-                            "Active · UID 2000. Wireless Debugging and Wi-Fi can be turned off now."
-                        daemonPaired ->
-                            "Paired · Ready to Start. Tap Start Daemon after a reboot — no re-pairing."
-                        else ->
-                            "Pair once with Wireless Debugging on this phone. No PC, no Shizuku, no root."
+                    supporting = if (daemonPaired) {
+                        "Wireless ADB is paired. Pair again if Android rejects the stored key."
+                    } else {
+                        "Pair with Wireless Debugging to start the helper on this phone."
                     },
                     trailing = {
                         StatusPill(
-                            text = when {
-                                daemonConnected -> "Active · UID 2000"
-                                daemonState == DaemonSetupState.WAITING_FOR_CODE -> "Waiting for code"
-                                daemonState == DaemonSetupState.CONNECTING ||
-                                    daemonState == DaemonSetupState.DISCOVERING ||
-                                    daemonState == DaemonSetupState.PAIRING -> "Starting"
-                                daemonPaired -> "Paired"
-                                else -> "Not paired"
-                            },
+                            text = if (daemonState in setOf(DaemonSetupState.CONNECTING, DaemonSetupState.DISCOVERING,
+                                    DaemonSetupState.PAIRING)) "Starting helper" else helperStatus,
                             color = if (daemonConnected || daemonPaired) {
                                 MaterialTheme.status.good
                             } else {
@@ -603,13 +601,14 @@ fun SettingsScreen(
                     onClick = { container.daemon.startWithShizuku(container.hub) }
                 ) { Text("Activate monitoring") }
                 Text(
-                    when {
-                        daemonConnected -> "Helper connected"
-                        !telemetryRunning && helperToken.isNotBlank() -> "Telemetry idle · helper credentials saved"
-                        else -> "Helper disconnected · activation may be needed"
-                    },
+                    helperStatus,
                     style = MaterialTheme.typography.labelLarge
                 )
+                if (helperSaved && !helperProof) {
+                    Text("Saved legacy helper. Activate again with Shizuku or Wireless ADB to use helper identity verification.")
+                } else if (connection == HelperConnection.AUTHENTICATION_FAILED) {
+                    Text("Activate again. Grant Shizuku access or re-pair Wireless ADB if Android rejects its key.")
+                }
                 if (daemonMessage.isNotBlank()) Text(daemonMessage)
             }
         }
@@ -1223,4 +1222,17 @@ private fun SetupOption(
             )
         }
     }
+}
+
+
+internal fun helperStatusLabel(
+    enabled: Boolean, monitoring: Boolean, saved: Boolean, proof: Boolean, connection: HelperConnection
+): String = when {
+    !saved -> "Helper not activated"
+    !enabled -> "Monitoring disabled · credentials saved"
+    !monitoring -> "Monitoring idle · credentials saved"
+    connection == HelperConnection.CONNECTED && !proof -> "Legacy helper connected"
+    connection == HelperConnection.CONNECTED -> "Verified helper connected"
+    connection == HelperConnection.IDLE -> "Helper subscription idle"
+    else -> connection.label
 }

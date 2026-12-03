@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.framescope.monitor.AppContainer
 import com.framescope.monitor.core.SessionRecord
+import com.framescope.monitor.core.hasComparableFps
 import com.framescope.monitor.ui.FrameScopeScreen
 import com.framescope.monitor.ui.components.ChartSeries
 import com.framescope.monitor.ui.components.EmptyState
@@ -120,13 +121,13 @@ fun compareRuns(a: SessionRecord, b: SessionRecord): List<ComparisonRow> {
         rows += ComparisonRow(label, unit, first, second, higherIsBetter, format)
     }
 
-    add("Average frame rate", "fps", a.avgFps, b.avgFps, true)
-    add("1% sample low", "fps", a.low1Percent, b.low1Percent, true)
-    add("5% sample low", "fps", a.low5Percent, b.low5Percent, true)
-    add("Lowest second", "fps", a.minFps, b.minFps, true)
-    add("Highest second", "fps", a.maxFps, b.maxFps, true)
-    add("Average frame time", "ms", a.avgFrameTimeMs, b.avgFrameTimeMs, false)
-    add("Longest frame", "ms", a.maxFrameTimeMs, b.maxFrameTimeMs, false)
+    add("Average frame rate", "fps", a.avgFps.takeIf { it > 0 }, b.avgFps.takeIf { it > 0 }, true)
+    add("1% sample low", "fps", a.low1Percent.takeIf { it > 0 }, b.low1Percent.takeIf { it > 0 }, true)
+    add("5% sample low", "fps", a.low5Percent.takeIf { it > 0 }, b.low5Percent.takeIf { it > 0 }, true)
+    add("Lowest second", "fps", a.minFps.takeIf { it > 0 }, b.minFps.takeIf { it > 0 }, true)
+    add("Highest second", "fps", a.maxFps.takeIf { it > 0 }, b.maxFps.takeIf { it > 0 }, true)
+    add("Average frame time", "ms", a.avgFrameTimeMs.takeIf { it > 0 }, b.avgFrameTimeMs.takeIf { it > 0 }, false)
+    add("Longest frame", "ms", a.maxFrameTimeMs.takeIf { it > 0 }, b.maxFrameTimeMs.takeIf { it > 0 }, false)
     add("Steadiness of the frames", "ms", a.jitterMs, b.jitterMs, false)
     add("Average GPU", "%", averageOf(a.gpuPercentSeries), averageOf(b.gpuPercentSeries), false)
     add("Jank", "%", jankPercent(a), jankPercent(b), false)
@@ -314,7 +315,8 @@ fun CompareScreen(
         item {
             Panel {
                 Text(
-                    text = compareVerdict(a, b, threshold),
+                    text = if (a.hasComparableFps(b)) compareVerdict(a, b, threshold)
+                        else "FPS results are shown separately. A faster run cannot be determined with different or unrecorded sources, or incomplete recording summaries.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -338,7 +340,8 @@ fun CompareScreen(
                 )
                 ComparisonLegend(a = a, b = b)
                 Spacer(Modifier.height(Space.sm))
-                LinkedChartGroup(charts = comparisonCharts(a, b, threshold), chartHeight = 140.dp)
+                val charts = remember(a, b, threshold) { comparisonCharts(a, b, threshold) }
+                LinkedChartGroup(charts = charts, chartHeight = 140.dp)
             }
         }
     }
@@ -406,7 +409,8 @@ private fun RunPickerCard(
 /** The numbers of the two runs, next to each other. */
 @Composable
 private fun ComparisonTable(a: SessionRecord, b: SessionRecord) {
-    val rows = compareRuns(a, b)
+    val rows = remember(a, b) { compareRuns(a, b) }
+    val compareFps = remember(a, b) { a.hasComparableFps(b) }
     if (rows.isEmpty()) {
         Panel {
             Text(
@@ -448,6 +452,7 @@ private fun ComparisonTable(a: SessionRecord, b: SessionRecord) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         rows.forEach { row ->
+            val delta = row.delta?.takeUnless { !compareFps && (row.unit in setOf("fps", "ms") || row.label in FRAME_RESULT_ROWS) }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically
@@ -473,9 +478,9 @@ private fun ComparisonTable(a: SessionRecord, b: SessionRecord) {
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = formatDelta(row),
+                    text = formatDelta(row, delta),
                     style = MonoInline,
-                    color = deltaColor(row),
+                    color = deltaColor(row, delta),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -485,8 +490,8 @@ private fun ComparisonTable(a: SessionRecord, b: SessionRecord) {
 
 /** The colour of the difference, when one of the two numbers is the better one. */
 @Composable
-private fun deltaColor(row: ComparisonRow): Color {
-    val delta = row.delta ?: return MaterialTheme.colorScheme.onSurfaceVariant
+private fun deltaColor(row: ComparisonRow, delta: Float?): Color {
+    if (delta == null) return MaterialTheme.colorScheme.onSurfaceVariant
     if (row.higherIsBetter == null || kotlin.math.abs(delta) < 0.05f) {
         return MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -495,8 +500,8 @@ private fun deltaColor(row: ComparisonRow): Color {
 }
 
 /** The difference between the two runs, with its sign. */
-private fun formatDelta(row: ComparisonRow): String {
-    val delta = row.delta ?: return "--"
+private fun formatDelta(row: ComparisonRow, delta: Float?): String {
+    if (delta == null) return "--"
     if (kotlin.math.abs(delta) < 0.05f) return "0"
     val number = kotlin.math.abs(delta)
     val text = when (row.format) {
@@ -650,3 +655,5 @@ private fun SessionPickerDialog(
         }
     )
 }
+
+private val FRAME_RESULT_ROWS = setOf("Jank", "Frames", "Seconds above 45 fps")

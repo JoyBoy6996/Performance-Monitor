@@ -71,6 +71,31 @@ class PhaseTwoSessionTest {
         }
     }
 
+    @Test fun saveFeedbackFollowsTheFinalizationTransaction() {
+        runBlocking {
+            val store = SessionStore(context)
+            val logger = SessionLogger(store, { 10L }, { 100L })
+            logger.start("game", "Game", null)
+            logger.onSample(FpsState(fps = 60f, frameTimeMs = 16f, valid = true), SystemMetrics(), 60)
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                it.execSQL("CREATE TRIGGER reject_save BEFORE INSERT ON session_records BEGIN SELECT RAISE(ABORT, 'test save failure'); END")
+            }
+            assertNotNull(logger.stop(60))
+            store.importRecords(emptyList()).await()
+            assertEquals(RecordingSaveStatus.FAILED, logger.saveStatus.value)
+            assertTrue(store.sessions.value.isEmpty())
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                it.execSQL("DROP TRIGGER reject_save")
+            }
+            logger.start("game", "Game", null)
+            logger.onSample(FpsState(fps = 60f, frameTimeMs = 16f, valid = true), SystemMetrics(), 60)
+            assertNotNull(logger.stop(60))
+            store.importRecords(emptyList()).await()
+            assertEquals(RecordingSaveStatus.SAVED, logger.saveStatus.value)
+            assertEquals(1, store.sessions.value.size)
+        }
+    }
+
     @Test fun normalFinalizationAtomicallyRetiresCheckpoint() {
         runBlocking {
             val store = SessionStore(context)

@@ -159,7 +159,7 @@ class SessionStore(context: Context) {
                 block()
             } catch (error: Exception) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(appContext, "Session storage failed: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(appContext, "Session storage failed. Check available storage and try again.", android.widget.Toast.LENGTH_LONG).show()
                 }
                 throw error
             }
@@ -247,13 +247,15 @@ class SessionStore(context: Context) {
         }
         // The transaction only changes this record. Reuse the already-decoded
         // payloads when refreshing the visible list after a recording.
-        val cached = _sessions.value.associateBy { it.id }
-        _sessions.value = dbHelper.recentRecordIds(MAX_RECORDS).mapNotNull { id ->
-            when (id) {
-                record.id -> record
-                else -> cached[id] ?: dbHelper.getAllRecords(id = id).firstOrNull()
+        runCatching {
+            val cached = _sessions.value.associateBy { it.id }
+            _sessions.value = dbHelper.recentRecordIds(MAX_RECORDS).mapNotNull { id ->
+                when (id) {
+                    record.id -> record
+                    else -> cached[id] ?: dbHelper.getAllRecords(id = id).firstOrNull()
+                }
             }
-        }
+        }.onFailure { android.util.Log.w("SessionStore", "Saved session history could not be refreshed") }
     }
 
     internal fun discardEmptyCheckpoint(id: String) = enqueueWrite {

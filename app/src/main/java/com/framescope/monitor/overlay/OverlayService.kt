@@ -1,4 +1,6 @@
 package com.framescope.monitor.overlay
+import com.framescope.monitor.core.liveNumber
+import com.framescope.monitor.core.measurementLabel
 
 import android.app.AppOpsManager
 import android.app.Notification
@@ -36,7 +38,6 @@ import com.framescope.monitor.FrameScopeApp
 import com.framescope.monitor.MainActivity
 import com.framescope.monitor.R
 import com.framescope.monitor.core.AppSettings
-import com.framescope.monitor.core.FpsSourceKind
 import com.framescope.monitor.core.FpsState
 import com.framescope.monitor.core.OverlayStyle
 import com.framescope.monitor.core.SystemMetrics
@@ -581,11 +582,7 @@ class OverlayService : Service() {
         } else {
             engine.startRecording()
         }
-        val nowRecording = engine.recording.value
-        showRecordStatus(
-            nowRecording,
-            if (nowRecording) "● REC STARTED" else "● REC STOPPED"
-        )
+        if (engine.recording.value) showRecordStatus(true, "● REC STARTED")
     }
 
     /** Brief, unmistakable feedback for the tap, then back to the steady state. */
@@ -673,9 +670,19 @@ class OverlayService : Service() {
 
         // Runs started from the dashboard must show the same REC state on the Pill.
         scope.launch {
-            engine.recording.collect {
-                // A just-tapped STARTED/STOPPED label owns the pill briefly.
-                if (recStatusRunnable == null) updateRecordIndicator(it)
+            combine(engine.recording, engine.recordingSaveStatus, ::Pair).collect { (recording, status) ->
+                when {
+                    recording && recStatusRunnable != null -> Unit
+                    recording || status.label == null -> updateRecordIndicator(recording)
+                    status == com.framescope.monitor.metrics.RecordingSaveStatus.SAVING ->
+                        updateRecordIndicator(false, "Saving…")
+                    else -> showRecordStatus(false, when (status) {
+                        com.framescope.monitor.metrics.RecordingSaveStatus.SAVED -> "Saved"
+                        com.framescope.monitor.metrics.RecordingSaveStatus.NO_SAMPLES -> "No samples"
+                        com.framescope.monitor.metrics.RecordingSaveStatus.RECOVERABLE -> "Checkpoint saved"
+                        else -> "Save failed"
+                    })
+                }
             }
         }
     }
@@ -702,13 +709,7 @@ class OverlayService : Service() {
     }
 
     private fun updateValues(fpsState: FpsState, system: SystemMetrics, settings: AppSettings) {
-        // The display's own refresh rate is what a frame rate has to be judged
-        // against. A phone that presents 144 frames a second has not drawn a
-        // slow game at 100, and a phone that presents 60 has not drawn a fast
-        // one at 45. The fixed 45 that used to be the target said nothing about
-        // either screen; it only described one old setting.
-        val target = system.refreshHz?.roundToInt()?.takeIf { it > 0 }
-            ?: settings.fpsThreshold.value
+        val target = settings.fpsThreshold.value
         val fpsVal = fpsState.fps
 
         // The age of a reading is never shown on the pill. The number is the
@@ -720,7 +721,18 @@ class OverlayService : Service() {
         // signal", warming up, no provider or stale sample clears it here at the
         // same moment it clears the dashboard.
         val idle = fpsShouldBeIdle(fpsState)
-        fpsText?.text = if (idle) "--" else "%.1f".format(fpsVal)
+        val fpsLabel = fpsState.measurementLabel()
+        val fpsNumber = fpsState.liveNumber(fpsVal, 1)
+        val shownNumber = when {
+            fpsNumber == null -> "—"
+            fpsLabel == "Presented FPS" -> fpsNumber
+            else -> "≈$fpsNumber"
+        }
+        fpsText?.let { view ->
+            if (view.text.toString() != shownNumber) view.text = shownNumber
+            val description = if (fpsNumber == null) fpsLabel else "$fpsLabel $fpsNumber"
+            if (view.contentDescription != description) view.contentDescription = description
+        }
         fpsText?.setTextColor(
             if (idle) MutedText else OverlayViews.fpsColor(fpsVal, target)
         )
@@ -740,7 +752,7 @@ class OverlayService : Service() {
 
         // Cap is deliberately absent: it belongs to the saved session detail,
         // never to the live overlay.
-        rowViews["FPS"]?.text = if (idle) "--" else "%.1f".format(fpsVal)
+        rowViews["FPS"]?.text = shownNumber
         rowViews["FRAME"]?.text = if (idle) "--" else "%.1f ms".format(fpsState.frameTimeMs)
         rowViews["CPU"]?.text = system.cpuPercent.finiteOrNull()?.let { "${it.roundToInt()}%" } ?: "--"
         rowViews["CPUF"]?.text = system.cpuFreqMHz?.let { "$it MHz" } ?: "--"
@@ -765,7 +777,7 @@ class OverlayService : Service() {
         rowViews["APP"]?.text = if (appName.isNotBlank()) appName.substringAfterLast('.') else "--"
         // Which provider the reading came from, so a number that is not the game's own
         // frame rate is not mistaken for one.
-        rowViews["SRC"]?.text = sourceLabel(fpsState.sourceKind)
+        rowViews["SRC"]?.text = fpsLabel
     }
 
     /** The short name of the provider a reading came from. */

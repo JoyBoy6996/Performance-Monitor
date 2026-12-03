@@ -109,8 +109,10 @@ class GraphView(context: Context) : View(context) {
     private var ceiling: Float = 60f
 
     fun setValues(list: List<Float>, target: Float = 60f) {
+        val nextCeiling = maxOf(target * 1.25f, (list.maxOrNull() ?: target) * 1.1f, 1f)
+        if (values == list && ceiling == nextCeiling) return
         values = list
-        ceiling = maxOf(target * 1.25f, (list.maxOrNull() ?: target) * 1.1f, 1f)
+        ceiling = nextCeiling
         invalidate()
     }
 

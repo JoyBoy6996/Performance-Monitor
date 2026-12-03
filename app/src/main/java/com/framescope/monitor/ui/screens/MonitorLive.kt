@@ -1,4 +1,5 @@
 package com.framescope.monitor.ui.screens
+import com.framescope.monitor.core.measurementLabel
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -683,7 +684,7 @@ fun DashboardCustomisation(
 /** The state of the frame rate in words. */
 @Composable
 fun frameRateStatus(fps: FpsState, threshold: Int): String = when {
-    isFpsReadingIdle(fps) -> "No signal"
+    isFpsReadingIdle(fps) || fps.held -> fps.measurementLabel()
     fps.fps >= threshold -> "Stable"
     fps.fps >= threshold * 0.75f -> "Dropping"
     else -> "Unstable"

@@ -14,6 +14,9 @@ import com.framescope.monitor.core.deviceTemperatureC
 import com.framescope.monitor.core.finiteOrNull
 import com.framescope.monitor.core.plausibleTempC
 import java.util.UUID
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** A chip/SoC sensor can legitimately read up to 110 C; battery sensors cannot. */
 private const val MAX_CHIP_TEMP_C = 110f
@@ -133,6 +136,13 @@ data class SecondBucket(
  * - The average is the unique frames divided by the time that was actually measured.
  *   Time without a reading is a gap, and a gap is not turned into data.
  */
+enum class RecordingSaveStatus(val label: String?) {
+    IDLE(null), SAVING("Saving session…"), SAVED("Session saved"),
+    NO_SAMPLES("No measurements to save"),
+    RECOVERABLE("Checkpoint saved for recovery on next launch"),
+    FAILED("Session could not be finalized. Saved checkpoints may be recoverable.")
+}
+
 class SessionLogger(
     private val store: SessionStore,
     private val wallTimeMs: () -> Long = System::currentTimeMillis,
@@ -145,6 +155,8 @@ class SessionLogger(
         private set
 
     private var currentSessionId = ""
+    private val _saveStatus = MutableStateFlow(RecordingSaveStatus.IDLE)
+    val saveStatus = _saveStatus.asStateFlow()
     private var currentPackage = ""
     private var currentLabel = ""
     private var startedAt = 0L
@@ -231,6 +243,7 @@ class SessionLogger(
         initialShellLog: String = ""
     ) {
         currentSessionId = UUID.randomUUID().toString()
+        _saveStatus.value = RecordingSaveStatus.IDLE
         currentPackage = packageName
         currentLabel = label
         startedAt = wallTimeMs()
@@ -758,7 +771,7 @@ class SessionLogger(
         flushBucket(duration)
         closeSegment(duration)
         if (samples.isEmpty()) {
-            store.discardEmptyCheckpoint(currentSessionId)
+            observeSave(store.discardEmptyCheckpoint(currentSessionId), RecordingSaveStatus.NO_SAMPLES)
             return null
         }
 
@@ -767,7 +780,7 @@ class SessionLogger(
         // reading, never a 20 fps frame of a game whose slowest real second was 90.
         val activeSamples = activeSessionSamples(samples)
         if (activeSamples.isEmpty()) {
-            store.checkpoint(checkpointPayload(duration))
+            observeSave(store.checkpoint(checkpointPayload(duration)), RecordingSaveStatus.RECOVERABLE)
             return null
         }
 
@@ -952,8 +965,20 @@ class SessionLogger(
             displayHz = displayHzSeen
         )
 
-        store.finalizeRecording(record, checkpointPayload(duration))
+        observeSave(store.finalizeRecording(record, checkpointPayload(duration)), RecordingSaveStatus.SAVED)
         return record
+    }
+
+    private fun observeSave(write: Deferred<*>, successfulState: RecordingSaveStatus) {
+        val id = currentSessionId
+        _saveStatus.value = RecordingSaveStatus.SAVING
+        write.invokeOnCompletion { failure ->
+            synchronized(this) {
+                if (id == currentSessionId) {
+                    _saveStatus.value = if (failure == null) successfulState else RecordingSaveStatus.FAILED
+                }
+            }
+        }
     }
 
     private fun checkpointPayload(offset: Long) = SessionCheckpoint(

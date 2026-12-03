@@ -564,16 +564,16 @@ fun SceneSessionCards(
                 session.avgFrameTimeMs.takeIf { it > 0f }?.let { value / it * 100f }
             }
             Row(Modifier.fillMaxWidth()) {
-                KpiCell("MAX", sfmt(session.maxFps, 1), "FPS")
-                KpiCell("MIN", sfmt(session.minFps, 1), "FPS")
-                KpiCell("AVG", sfmt(session.avgFps, 1), "FPS", Scene.fps, featured = true)
+                KpiCell("MAX", sfmt(session.maxFps.takeIf { it > 0f }, 1), "FPS")
+                KpiCell("MIN", sfmt(session.minFps.takeIf { it > 0f }, 1), "FPS")
+                KpiCell("AVG", sfmt(session.avgFps.takeIf { it > 0f }, 1), "FPS", Scene.fps, featured = true)
                 // The jitter is a percentage of the frame time, not a frame
                 // rate. The unit under it says what it is.
                 KpiCell("JITTER", sfmt(jitter, 1) + "%", "Variance")
             }
             Spacer(Modifier.height(Space.sm))
             Row(Modifier.fillMaxWidth()) {
-                KpiCell("1% SAMPLE LOW", sfmt(session.low1Percent, 1), "FPS", Scene.warn, featured = true)
+                KpiCell("1% SAMPLE LOW", sfmt(session.low1Percent.takeIf { it > 0f }, 1), "FPS", Scene.warn, featured = true)
                 KpiCell("AVG", sfmt(avgSocTemp(session), 1), "SOC (°C)", Scene.muted)
                 KpiCell("MAX", sfmt(maxBatteryTemp(session), 1), "Battery (°C)", Scene.muted)
                 KpiCell("AVG", sfmt(session.avgPowerW, 2), "Power (W)", Scene.muted)

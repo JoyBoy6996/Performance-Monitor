@@ -1,4 +1,5 @@
 package com.framescope.monitor.ui.screens
+import com.framescope.monitor.core.positiveMeasurementText
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -472,20 +473,20 @@ private fun SessionCard(
         Row(Modifier.fillMaxWidth()) {
             StatCell(
                 label = "Avg",
-                value = fmt(session.avgFps, 0),
+                value = (positiveMeasurementText(session.avgFps, 0) ?: "—"),
                 unit = "fps",
                 accent = stateColor,
                 modifier = Modifier.weight(1f).padding(end = Space.xs)
             )
             StatCell(
                 label = "Min / max",
-                value = "${fmt(session.minFps, 0)} / ${fmt(session.maxFps, 0)}",
+                value = "${(positiveMeasurementText(session.minFps, 0) ?: "—")} / ${(positiveMeasurementText(session.maxFps, 0) ?: "—")}",
                 accent = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f).padding(horizontal = Space.xs)
             )
             StatCell(
                 label = "1% sample low",
-                value = fmt(session.low1Percent, 0),
+                value = (positiveMeasurementText(session.low1Percent, 0) ?: "—"),
                 unit = "fps",
                 accent = MaterialTheme.status.warn,
                 modifier = Modifier.weight(1f).padding(horizontal = Space.xs)
@@ -504,7 +505,11 @@ private fun SessionCard(
 
         // Everything else about the run on one quiet line.
         Text(
-            text = sessionFooter(session, threshold),
+            text = when {
+                session.interrupted -> "Interrupted · recovered checkpoint"
+                session.sampleHistoryTruncated -> "Sample history truncated"
+                else -> sessionFooter(session, threshold)
+            },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,

@@ -29,6 +29,7 @@ internal class DaemonServer(
     private val running = AtomicBoolean(false)
     @Volatile private var server: ServerSocket? = null
     private val subscriberSignal = Object()
+    @Volatile private var idleGeneration = 0L
     private val feeds = java.util.concurrent.ConcurrentHashMap.newKeySet<Client>()
     @Volatile private var collectorStatus = "starting"
     private val clients = Collections.newSetFromMap(
@@ -51,26 +52,30 @@ internal class DaemonServer(
             val producerId = java.util.UUID.randomUUID().toString()
             var sequence = 0L
             var collecting = false
+            var generation = idleGeneration
             try {
                 while (running.get() && server === bound) {
+                    if (collecting && generation != idleGeneration) {
+                        telemetry.close()
+                        collecting = false
+                    }
                     if (feeds.isEmpty()) {
-                        if (collecting) {
-                            telemetry.close()
-                            collecting = false
-                        }
                         collectorStatus = "idle"
                         synchronized(subscriberSignal) {
                             while (feeds.isEmpty() && running.get() && server === bound) subscriberSignal.wait()
                         }
                         continue
                     }
+                    generation = idleGeneration
                     collecting = true
                     val started = System.nanoTime()
                     runCatching { telemetry.collect() }
                         .onSuccess {
-                            if (server === bound && feeds.isNotEmpty()) {
+                            if (server === bound && generation == idleGeneration && feeds.isNotEmpty()) {
                                 val encoded = DaemonProtocol.encode(it.copy(producerId = producerId, sequence = ++sequence))
-                                feeds.forEach { client -> client.offer(encoded) }
+                                synchronized(subscriberSignal) {
+                                    if (generation == idleGeneration) feeds.forEach { client -> client.offer(encoded) }
+                                }
                                 collectorStatus = "ready"
                             }
                         }
@@ -210,7 +215,10 @@ internal class DaemonServer(
                 }
             } finally {
                 synchronized(subscriberSignal) {
-                    if (feeds.remove(this) && feeds.isEmpty()) subscriberSignal.notifyAll()
+                    if (feeds.remove(this) && feeds.isEmpty()) {
+                        idleGeneration++
+                        subscriberSignal.notifyAll()
+                    }
                 }
                 feed?.interrupt()
             }

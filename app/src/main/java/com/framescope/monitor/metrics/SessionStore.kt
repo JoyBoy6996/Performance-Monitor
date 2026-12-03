@@ -245,7 +245,15 @@ class SessionStore(context: Context) {
             dbHelper.insertRecord(record)
             dbHelper.removeCheckpoint(record.id)
         }
-        _sessions.value = dbHelper.getAllRecords(MAX_RECORDS)
+        // The transaction only changes this record. Reuse the already-decoded
+        // payloads when refreshing the visible list after a recording.
+        val cached = _sessions.value.associateBy { it.id }
+        _sessions.value = dbHelper.recentRecordIds(MAX_RECORDS).mapNotNull { id ->
+            when (id) {
+                record.id -> record
+                else -> cached[id] ?: dbHelper.getAllRecords(id = id).firstOrNull()
+            }
+        }
     }
 
     internal fun discardEmptyCheckpoint(id: String) = enqueueWrite {
@@ -996,6 +1004,12 @@ class SessionStore(context: Context) {
         fun updateNote(id: String, note: String) {
             val cv = ContentValues().apply { put("note", note) }
             writableDatabase.update(TABLE_RECORDS, cv, "id = ?", arrayOf(id))
+        }
+
+        fun recentRecordIds(limit: Int): List<String> = readableDatabase.rawQuery(
+            "SELECT id FROM $TABLE_RECORDS ORDER BY started_at DESC, id ASC LIMIT ?", arrayOf(limit.toString())
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
         }
 
         fun getAllRecords(limit: Int? = null, id: String? = null): List<SessionRecord> {

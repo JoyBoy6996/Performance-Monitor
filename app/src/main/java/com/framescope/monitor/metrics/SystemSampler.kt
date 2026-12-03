@@ -37,11 +37,17 @@ class SystemSampler(private val hub: ShellHub) {
     /** Forgets the per-core and per-thread deltas when a new run begins. */
     fun resetDeltas() {
         sceneCollectors.reset()
+        lastCpu = null
+        lastCpuCores = null
+        lastGpuBusy = null
+        resetFastCpuDelta()
+    }
+
+    internal fun resetFastCpuDelta() {
         lastFastCpu = null
         lastDirectCpu = null
         directCpuStalls = 0
         lastFastCpuSource = ""
-        lastGpuBusy = null
     }
 
     /**

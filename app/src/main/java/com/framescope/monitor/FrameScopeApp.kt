@@ -7,6 +7,7 @@ import com.framescope.monitor.core.CrashLog
 import com.framescope.monitor.adb.DaemonBootstrap
 import com.framescope.monitor.daemon.DaemonMetricsClient
 import com.framescope.monitor.metrics.MetricsEngine
+import com.framescope.monitor.metrics.MonitoringDemand
 import com.framescope.monitor.metrics.SessionStore
 import com.framescope.monitor.overlay.OverlayController
 import com.framescope.monitor.shell.ShellHub
@@ -16,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Application entry point and dependency container. */
@@ -31,8 +34,6 @@ class FrameScopeApp : Application() {
         // A failure here must not leave a black screen without a trace.
         runCatching {
             container = AppContainer(this)
-            container.engine.androidContext = applicationContext
-            container.engine.start()
         }.onFailure { CrashLog.write(this, it) }
         // The Shizuku connection check runs in the background and a
         // failure there must never take the interface down with it.
@@ -64,42 +65,16 @@ class AppContainer(context: Context) {
     val daemon = DaemonBootstrap(context.applicationContext, settings)
     val daemonClient = DaemonMetricsClient()
     val engine = MetricsEngine(hub, settings, store, daemonClient, context.applicationContext)
-    // The overlay and the measurement are one thing to the user. Turning the
-    // overlay on starts the measurement with it, so the pill has a number the
-    // moment it appears; turning it off stops the measurement with it, so the
-    // phone is not asked for frame counters that nobody is looking at.
-    //
-    // A recording that is running is left alone: it keeps its own state and
-    // it is not closed behind the user's back.
+    val visibleTelemetryScreen = MutableStateFlow(false)
     val overlay = OverlayController(
         context = context.applicationContext,
-        onEnabled = { engine.startMeasurement() },
-        onDisabled = {
-            if (!engine.recording.value) engine.stopMeasurement()
-        }
+        onEnabled = { engine.startMeasurement() }
     )
 
     init {
-        // A saved token means the daemon was launched before. Reconnect on its
-        // own after a reboot; with no token the Basic path is left untouched.
-        // A replacement daemon gets a new token, so the client has to be rebuilt
-        // or it would keep offering the old one in a reconnect loop.
-        scope.launch {
-            var connectedKey: Pair<Int, String>? = null
-            settings.daemonToken.flow.collect { token ->
-                val port = settings.daemonPort.value
-                val key = if (token.length >= 32 && port in 1024..65535) {
-                    port to token
-                } else null
-                if (key == connectedKey) return@collect
-                kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    daemonClient.stop()
-                    if (key != null) daemonClient.start(port, token)
-                }
-                connectedKey = key
-            }
-        }
-
+        engine.androidContext = context.applicationContext
+        engine.start(combine(settings.measurementEnabled.flow, visibleTelemetryScreen,
+            overlay.running, engine.recording, MonitoringDemand::of))
         // The overlay follows the master switch: with the measurement off
         // nothing is drawn, and it comes back when the measurement is resumed.
         var resumeOverlay = false
@@ -120,7 +95,8 @@ class AppContainer(context: Context) {
 
     fun cleanup() {
         engine.stop()
-        daemonClient.stop()
+        daemon.close()
+        overlay.stop()
         hub.cleanup()
         scope.cancel()
     }

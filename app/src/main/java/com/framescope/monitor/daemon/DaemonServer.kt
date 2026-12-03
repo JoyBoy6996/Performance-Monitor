@@ -23,17 +23,19 @@ internal class DaemonServer(
     private val token: String,
     private val telemetry: TelemetrySource = DaemonTelemetry(),
     private val intervalMs: Long = 400L,
+    private val onAuthenticated: () -> Unit = {},
     private val onStopRequested: () -> Unit = {}
 ) {
     private val running = AtomicBoolean(false)
     @Volatile private var server: ServerSocket? = null
-    private val subscribers = java.util.concurrent.atomic.AtomicInteger()
+    private val subscriberSignal = Object()
     private val feeds = java.util.concurrent.ConcurrentHashMap.newKeySet<Client>()
     @Volatile private var collectorStatus = "starting"
     private val clients = Collections.newSetFromMap(
         java.util.concurrent.ConcurrentHashMap<Socket, Boolean>()
     )
 
+    @Synchronized
     fun start() {
         if (!running.compareAndSet(false, true)) return
         // Bind first. If the port is taken, leave the instance retryable.
@@ -48,48 +50,75 @@ internal class DaemonServer(
         thread(name = "qstats-collector", isDaemon = true) {
             val producerId = java.util.UUID.randomUUID().toString()
             var sequence = 0L
-            while (running.get() && server === bound) {
-                if (subscribers.get() == 0) {
-                    collectorStatus = "idle"
-                    telemetry.close()
-                    Thread.sleep(intervalMs)
-                    continue
-                }
-                val started = System.nanoTime()
-                runCatching { telemetry.collect() }
-                    .onSuccess {
-                        if (server === bound) {
-                            val encoded = DaemonProtocol.encode(it.copy(producerId = producerId, sequence = ++sequence))
-                            feeds.forEach { client -> client.offer(encoded) }
-                            collectorStatus = "ready"
+            var collecting = false
+            try {
+                while (running.get() && server === bound) {
+                    if (feeds.isEmpty()) {
+                        if (collecting) {
+                            telemetry.close()
+                            collecting = false
                         }
+                        collectorStatus = "idle"
+                        synchronized(subscriberSignal) {
+                            while (feeds.isEmpty() && running.get() && server === bound) subscriberSignal.wait()
+                        }
+                        continue
                     }
-                    .onFailure { collectorStatus = "failed: ${it.javaClass.simpleName}" }
-                Thread.sleep((intervalMs - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(20))
+                    collecting = true
+                    val started = System.nanoTime()
+                    runCatching { telemetry.collect() }
+                        .onSuccess {
+                            if (server === bound && feeds.isNotEmpty()) {
+                                val encoded = DaemonProtocol.encode(it.copy(producerId = producerId, sequence = ++sequence))
+                                feeds.forEach { client -> client.offer(encoded) }
+                                collectorStatus = "ready"
+                            }
+                        }
+                        .onFailure { collectorStatus = "failed: ${it.javaClass.simpleName}" }
+                    val wait = (intervalMs - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(20)
+                    synchronized(subscriberSignal) {
+                        if (running.get() && feeds.isNotEmpty()) subscriberSignal.wait(wait)
+                    }
+                }
+            } finally {
+                if (collecting) telemetry.close()
             }
         }
         thread(name = "qstats-daemon-accept", isDaemon = true) {
-            while (running.get()) {
-                val socket = runCatching { server?.accept() }.getOrNull() ?: break
+            while (running.get() && server === bound) {
+                val socket = runCatching { bound.accept() }.getOrNull() ?: break
                 // Serving the client inline held the accept loop hostage: one
                 // authenticated peer that kept its socket open blocked every
                 // later connection until it disconnected.
-                thread(name = "qstats-daemon-client", isDaemon = true) {
-                    Client(socket).serve()
+                synchronized(this) {
+                    if (server !== bound) {
+                        socket.close()
+                    } else {
+                        clients.add(socket)
+                        thread(name = "qstats-daemon-client", isDaemon = true) {
+                            try {
+                                Client(socket).serve()
+                            } finally {
+                                clients.remove(socket)
+                                runCatching { socket.close() }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
+    @Synchronized
     fun stop() {
         running.set(false)
-        telemetry.close()
         runCatching { server?.close() }
         server = null
         // A blocked read on an accepted socket otherwise keeps its feed thread
         // alive after the server has stopped.
         clients.forEach { runCatching { it.close() } }
         clients.clear()
+        synchronized(subscriberSignal) { subscriberSignal.notifyAll() }
     }
 
     private inner class Client(private val socket: Socket) {
@@ -100,7 +129,7 @@ internal class DaemonServer(
             if (!frames.offer(frame)) runCatching { socket.close() }
         }
 
-        private val feedStarted = AtomicBoolean(false)
+        private var feed: Thread? = null
         @Volatile
         private var authenticated = false
 
@@ -115,68 +144,76 @@ internal class DaemonServer(
 
         /** No frame is written before the token has been accepted and OK sent. */
         private fun startFeed() {
-            if (!feedStarted.compareAndSet(false, true)) return
-            feeds.add(this)
-            subscribers.incrementAndGet()
-            thread(name = "qstats-daemon-feed", isDaemon = true) {
+            if (feed != null) return
+            synchronized(subscriberSignal) {
+                val wasIdle = feeds.isEmpty()
+                feeds.add(this)
+                if (wasIdle) subscriberSignal.notifyAll()
+            }
+            feed = thread(name = "qstats-daemon-feed", isDaemon = true) {
                 try {
-                    while (running.get() && !socket.isClosed) {
-                        frames.poll(1, java.util.concurrent.TimeUnit.SECONDS)?.let(::send)
-                    }
-                } finally {
-                    feeds.remove(this)
-                    subscribers.decrementAndGet()
+                    while (running.get() && !socket.isClosed) send(frames.take())
+                } catch (_: InterruptedException) {
+                    // The socket owner stopped the feed.
                 }
             }
         }
 
         fun serve() {
-            clients.add(socket)
+            socket.soTimeout = 2_000
             val reader = socket.getInputStream().bufferedReader()
-            while (running.get()) {
-                val line = runCatching { reader.readLine() }.getOrNull() ?: break
-                when {
-                    line.startsWith(DaemonProtocol.HEALTH_AUTH_PREFIX) -> {
-                        val offered = line.removePrefix(DaemonProtocol.HEALTH_AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
-                        if (MessageDigest.isEqual(token.toByteArray(StandardCharsets.UTF_8), offered)) {
-                            send(org.json.JSONObject().apply {
-                                put("type", "health")
-                                put("version", DaemonProtocol.VERSION)
-                                put("uid", android.os.Process.myUid())
-                                put("pid", android.os.Process.myPid())
-                                put("collector", collectorStatus)
-                            }.toString())
-                        } else send(DaemonProtocol.ERROR)
-                        break
-                    }
-                    line.startsWith(DaemonProtocol.AUTH_PREFIX) -> {
-                        val offered = line.removePrefix(DaemonProtocol.AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
-                        val expected = token.toByteArray(StandardCharsets.UTF_8)
-                        if (authenticated || MessageDigest.isEqual(expected, offered)) {
-                            authenticated = true
-                            send(DaemonProtocol.OK)
-                            startFeed()
-                        } else {
+            try {
+                while (running.get()) {
+                    val line = runCatching { reader.readLine() }.getOrNull() ?: break
+                    when {
+                        line.startsWith(DaemonProtocol.HEALTH_AUTH_PREFIX) -> {
+                            val offered = line.removePrefix(DaemonProtocol.HEALTH_AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
+                            if (MessageDigest.isEqual(token.toByteArray(StandardCharsets.UTF_8), offered)) {
+                                onAuthenticated()
+                                send(org.json.JSONObject().apply {
+                                    put("type", "health")
+                                    put("version", DaemonProtocol.VERSION)
+                                    put("uid", android.os.Process.myUid())
+                                    put("pid", android.os.Process.myPid())
+                                    put("collector", collectorStatus)
+                                }.toString())
+                            } else send(DaemonProtocol.ERROR)
+                            break
+                        }
+                        line.startsWith(DaemonProtocol.AUTH_PREFIX) -> {
+                            val offered = line.removePrefix(DaemonProtocol.AUTH_PREFIX).toByteArray(StandardCharsets.UTF_8)
+                            val expected = token.toByteArray(StandardCharsets.UTF_8)
+                            if (authenticated || MessageDigest.isEqual(expected, offered)) {
+                                authenticated = true
+                                onAuthenticated()
+                                socket.soTimeout = 0
+                                send(DaemonProtocol.OK)
+                                startFeed()
+                            } else {
+                                send(DaemonProtocol.ERROR)
+                                break
+                            }
+                        }
+                        !authenticated -> {
+                            // No command, not even PING or STOP, is honoured before the
+                            // token. An unauthenticated peer gets no control channel.
                             send(DaemonProtocol.ERROR)
                             break
                         }
+                        line == DaemonProtocol.STOP -> {
+                            send(DaemonProtocol.OK)
+                            stop()
+                            onStopRequested()
+                        }
+                        line == DaemonProtocol.PING -> send("PONG")
                     }
-                    !authenticated -> {
-                        // No command, not even PING or STOP, is honoured before the
-                        // token. An unauthenticated peer gets no control channel.
-                        send(DaemonProtocol.ERROR)
-                        break
-                    }
-                    line == DaemonProtocol.STOP -> {
-                        send(DaemonProtocol.OK)
-                        stop()
-                        onStopRequested()
-                    }
-                    line == DaemonProtocol.PING -> send("PONG")
                 }
+            } finally {
+                synchronized(subscriberSignal) {
+                    if (feeds.remove(this) && feeds.isEmpty()) subscriberSignal.notifyAll()
+                }
+                feed?.interrupt()
             }
-            clients.remove(socket)
-            runCatching { socket.close() }
         }
     }
 }

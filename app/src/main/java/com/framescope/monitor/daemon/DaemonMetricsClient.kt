@@ -3,7 +3,7 @@ package com.framescope.monitor.daemon
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -38,15 +38,19 @@ class DaemonMetricsClient {
         this.running = running
         worker = thread(name = "qstats-daemon-client", isDaemon = true) {
             while (running.get()) {
-                val socket = runCatching {
-                    Socket(InetAddress.getByName("127.0.0.1"), port).apply { soTimeout = 15_000 }
-                }.getOrNull()
-                if (socket == null) {
+                val socket = Socket()
+                activeSocket = socket
+                val connected = runCatching {
+                    check(running.get())
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 500)
+                    socket.soTimeout = 15_000
+                }.isSuccess
+                if (!connected) {
+                    runCatching { socket.close() }
                     _connected.value = false
                     sleep()
                     continue
                 }
-                activeSocket = socket
                 if (!running.get()) {
                     socket.close()
                     break
@@ -60,7 +64,8 @@ class DaemonMetricsClient {
                     if (reader.readLine() != DaemonProtocol.OK) {
                         _connected.value = false
                         // A rejected token must not become a tight reconnect loop.
-                        sleep()
+                        runCatching { socket.close() }
+                        if (running.get()) sleep()
                         continue
                     }
                     _frame.value = null
@@ -80,7 +85,7 @@ class DaemonMetricsClient {
                     _connected.value = false
                     runCatching { socket.close() }
                 }
-                sleep()
+                if (running.get()) sleep()
             }
         }
     }

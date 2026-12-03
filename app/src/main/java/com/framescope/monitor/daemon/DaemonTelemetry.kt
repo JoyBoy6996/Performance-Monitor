@@ -30,6 +30,8 @@ internal class DaemonTelemetry : TelemetrySource {
     private var previousCpu = emptyMap<Int, Pair<Long, Long>>()
     @Volatile private var hardware = DaemonFrame(timestampMs = 0)
     private var hardwareWorker: Thread? = null
+    private val gpuLoad = UnavailableProbe()
+    private val gpuClock = UnavailableProbe()
     @Volatile private var hardwarePackage: String? = null
 
     @Synchronized
@@ -47,8 +49,8 @@ internal class DaemonTelemetry : TelemetrySource {
                         cpuPercent = cpu.first,
                         coreLoads = cpu.second,
                         coreFreqMHz = coreFrequencies(cpu.second.size),
-                        gpuPercent = gpuPercent(),
-                        gpuFreqMHz = gpuFrequencyMHz(),
+                        gpuPercent = gpuLoad.read(SystemClock.elapsedRealtime(), ::gpuPercent),
+                        gpuFreqMHz = gpuClock.read(SystemClock.elapsedRealtime(), ::gpuFrequencyMHz),
                         thermalMaxC = thermalMaxC(),
                         batteryPowerW = batteryPowerWatts(),
                         ramPercent = ramPercent()
@@ -60,7 +62,16 @@ internal class DaemonTelemetry : TelemetrySource {
     }
 
     override fun close() {
-        hardwareWorker?.interrupt()
+        hardwareWorker?.let { worker ->
+            worker.interrupt()
+            worker.join()
+        }
+        hardwareWorker = null
+        hardware = DaemonFrame(timestampMs = 0)
+        hardwarePackage = null
+        previousCpu = emptyMap()
+        fpsCollector.reset()
+        readingHold.clear()
     }
 
     override fun collect(): DaemonFrame {
@@ -268,6 +279,18 @@ internal class DaemonFpsCollector {
     var frameIntervalsNs: List<Long> = emptyList()
         private set
 
+    fun reset() {
+        epoch++
+        packageName = null
+        layer = null
+        candidates = emptyList()
+        candidateIndex = 0
+        idleTicks = 0
+        lastPresentNs = Long.MIN_VALUE
+        presentationEndNs = 0L
+        frameIntervalsNs = emptyList()
+    }
+
     fun sample(pkg: String?): Pair<Float, Float>? {
         frameIntervalsNs = emptyList()
         if (pkg != packageName) {
@@ -420,4 +443,14 @@ internal fun continuousPresentationIntervals(presents: List<Long>, previous: Lon
         intervals.add(current - presents[index - 1])
     }
     return intervals
+}
+
+
+internal class UnavailableProbe {
+    private var retryAt = 0L
+
+    fun <T : Any> read(now: Long, probe: () -> T?): T? {
+        if (now < retryAt) return null
+        return probe().also { retryAt = if (it == null) now + 10_000L else 0L }
+    }
 }

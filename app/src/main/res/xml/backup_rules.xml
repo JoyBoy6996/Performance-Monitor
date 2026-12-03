@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <!-- Only portable settings are eligible. Connection preferences and private key files stay local. -->
     <include domain="sharedpref" path="framescope.xml" />
-    <!-- The ADB identity is a credential, not a setting to move between phones. -->
-    <exclude domain="sharedpref" path="framescope_adb_keystore.xml" />
 </full-backup-content>

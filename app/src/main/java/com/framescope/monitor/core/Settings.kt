@@ -161,7 +161,7 @@ class AppSettings(context: Context) {
         val editor = sp.edit()
         json.keys().forEach { key ->
             val pref = allPrefs().firstOrNull { it.key == key } ?: return@forEach
-            val entry = json.optJSONObject(key) ?: return@forEach
+            val entry = requireNotNull(json.optJSONObject(key)) { "Invalid preference entry" }
             val expected = when (pref.value) {
                 is Boolean -> "b"
                 is Int -> "i"
@@ -171,12 +171,21 @@ class AppSettings(context: Context) {
                 else -> return@forEach
             }
             require(entry.optString("t") == expected) { "Invalid preference type for $key" }
-            when (entry.optString("t")) {
-                "b" -> editor.putBoolean(key, entry.optBoolean("v"))
-                "i" -> editor.putInt(key, entry.optInt("v"))
-                "f" -> editor.putFloat(key, entry.optDouble("v", 0.0).toFloat())
-                "l" -> editor.putLong(key, entry.optLong("v"))
-                "s" -> editor.putString(key, entry.optString("v"))
+            val value = entry.opt("v")
+            require(when (expected) {
+                "b" -> value is Boolean
+                "i" -> value is Int
+                "l" -> value is Int || value is Long
+                "f" -> value is Number && value.toFloat().isFinite()
+                "s" -> value is String
+                else -> false
+            }) { "Invalid preference value for $key" }
+            when (expected) {
+                "b" -> editor.putBoolean(key, value as Boolean)
+                "i" -> editor.putInt(key, value as Int)
+                "f" -> editor.putFloat(key, (value as Number).toFloat())
+                "l" -> editor.putLong(key, (value as Number).toLong())
+                "s" -> editor.putString(key, value as String)
             }
         }
         return {

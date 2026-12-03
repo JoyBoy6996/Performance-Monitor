@@ -609,7 +609,7 @@ class SessionStore(context: Context) {
 
         private fun createCheckpointTables(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE IF NOT EXISTS session_checkpoints (session_id TEXT PRIMARY KEY, metadata TEXT NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS session_checkpoint_frames (session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, interval_ns INTEGER NOT NULL, PRIMARY KEY(session_id, ordinal))")
+            db.execSQL("CREATE TABLE IF NOT EXISTS session_checkpoint_frames (session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, intervals TEXT NOT NULL, PRIMARY KEY(session_id, ordinal))")
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS session_samples_ordinal ON $TABLE_SAMPLES(session_id, sample_ordinal)")
         }
 
@@ -839,11 +839,11 @@ class SessionStore(context: Context) {
                     put("fps_source", sample.source)
                 })
             }
-            batch.intervals.forEachIndexed { index, interval ->
+            if (batch.intervals.isNotEmpty()) {
                 check(db.insertWithOnConflict("session_checkpoint_frames", null, ContentValues().apply {
                     put("session_id", batch.id)
-                    put("ordinal", batch.intervalStart + index)
-                    put("interval_ns", interval)
+                    put("ordinal", batch.intervalStart)
+                    put("intervals", JSONArray(batch.intervals).toString())
                 }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
             }
             val metadata = JSONObject().apply {
@@ -866,9 +866,16 @@ class SessionStore(context: Context) {
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(JSONObject(cursor.getString(0))) } }
 
         fun checkpointIntervals(id: String): List<Long> = readableDatabase.rawQuery(
-            "SELECT interval_ns FROM session_checkpoint_frames WHERE session_id = ? ORDER BY ordinal",
+            "SELECT intervals FROM session_checkpoint_frames WHERE session_id = ? ORDER BY ordinal",
             arrayOf(id)
-        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) } }
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val chunk = JSONArray(cursor.getString(0))
+                    for (index in 0 until chunk.length()) add(chunk.getLong(index))
+                }
+            }
+        }
 
         fun sampleCount(id: String): Long = android.database.DatabaseUtils.longForQuery(readableDatabase,
             "SELECT COUNT(*) FROM $TABLE_SAMPLES WHERE session_id = ? AND sample_ordinal IS NOT NULL", arrayOf(id))

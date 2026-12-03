@@ -141,6 +141,7 @@ jobs:
           name: framescope-baseline-evidence
           path: |
             baseline-results/
+            app/build/outputs/mapping/release/
             app/build/test-results/testDebugUnitTest/**/*.xml
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.*

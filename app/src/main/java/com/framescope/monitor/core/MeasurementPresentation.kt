@@ -31,6 +31,7 @@ internal fun SessionRecord.recordingQuality(): List<String> = buildList {
         if (coverage.missingBatches > 0) add("${coverage.missingBatches} batches lost")
         if (coverage.discontinuities > 0) add("${coverage.discontinuities} discontinuities")
         if (coverage.rawTruncated) add("Raw intervals truncated")
+        if (coverage.cutoffConfirmed != true) add("Final frame delivery unverified")
     }
     add("1% frame low: " + (positiveMeasurementText(coverage?.frameLow1Fps, 1)
         ?.let { "$it fps" } ?: "unavailable with the recorded coverage"))

@@ -892,7 +892,7 @@ class SessionLogger(
 
         val record = SessionRecord(
             frameIntervalsNs = frameCoverage.intervals.toList(),
-            frameCoverage = frameCoverage.snapshot(frameRecordingNs),
+            frameCoverage = frameCoverage.snapshot(frameRecordingNs, cutoffConfirmed = false),
             sampleHistoryTruncated = historyTruncated,
             id = currentSessionId,
             appPackage = currentPackage,
@@ -985,7 +985,7 @@ class SessionLogger(
         currentSessionId, currentPackage, currentLabel, startedAt, offset,
         pendingSamples.toList(), persistedIntervals,
         frameCoverage.intervals.drop(persistedIntervals),
-        frameCoverage.snapshot(0).copy(recordingNs = offset * 1_000_000L),
+        frameCoverage.snapshot(0, cutoffConfirmed = false).copy(recordingNs = offset * 1_000_000L),
         historyTruncated
     )
 

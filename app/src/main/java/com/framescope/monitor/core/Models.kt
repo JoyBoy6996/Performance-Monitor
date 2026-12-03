@@ -411,7 +411,8 @@ data class FrameCoverage(
     val coveredNs: Long,
     val recordingNs: Long,
     val rawTruncated: Boolean,
-    val frameLow1Fps: Float? = null
+    val frameLow1Fps: Float? = null,
+    val cutoffConfirmed: Boolean? = null
 )
 
 /** Device facts stored with a run so an old session still shows the right test setup. */

@@ -6,6 +6,7 @@ import com.framescope.monitor.core.CpuGroupMetric
 import com.framescope.monitor.core.CrashLog
 import com.framescope.monitor.daemon.measurementAgeMs
 import com.framescope.monitor.daemon.fpsSourceLabel
+import com.framescope.monitor.daemon.hasPresentedFpsProvenance
 import com.framescope.monitor.daemon.DaemonFrame
 import com.framescope.monitor.daemon.DaemonMetricsClient
 import android.os.SystemClock
@@ -329,7 +330,7 @@ class MetricsEngine(
     private var lastDaemonFrameTimestamp: Long? = null
 
     private fun daemonFpsState(frame: DaemonFrame): FpsState? {
-        if (frame.foregroundPackage.isNullOrBlank()) return null
+        if (frame.foregroundPackage.isNullOrBlank() || !frame.hasPresentedFpsProvenance()) return null
         val fps = frame.fps?.takeIf { it.isFinite() && it > 0f } ?: return null
         val frameTime = frame.frameTimeMs?.takeIf { it.isFinite() && it > 0f } ?: (1_000f / fps)
         val age = daemonFrameAgeMs(frame) ?: return null
@@ -369,6 +370,7 @@ class MetricsEngine(
      */
     private suspend fun fpsLoop() {
         var freshStart = true
+        var usedDaemonFps = false
         while (currentCoroutineContext().isActive) {
             val started = System.nanoTime()
             val enabled = settings.measurementEnabled.value
@@ -388,6 +390,15 @@ class MetricsEngine(
             // still finds out which app is in front and says that the frame rate needs
             // a privileged shell, instead of the whole interface going quiet.
             val daemonFps = if (enabled && !daemonSelfForeground) daemonLive?.let(::daemonFpsState) else null
+            if (usedDaemonFps && daemonFps == null) {
+                // A fallback shell call can take seconds. Clear the old
+                // provider's reading and counters before waiting on it.
+                fpsSampler.reset()
+                _fps.value = FpsState(availability = MetricAvailability.STALE, reason = "Waiting for a fresh FPS measurement")
+                _measuredLayer.value = null
+                lastDaemonFrameTimestamp = null
+            }
+            usedDaemonFps = daemonFps != null
             val fpsState = if (!enabled) {
                 fpsSampler.reset()
                 // The graphs of the dashboard belong to the running measurement.

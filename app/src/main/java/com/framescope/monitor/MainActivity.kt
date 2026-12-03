@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
                     putExtra(ScreenRecorderService.EXTRA_DATA, result.data)
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
+            } else {
+                android.widget.Toast.makeText(this, "Screen capture cancelled", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
 

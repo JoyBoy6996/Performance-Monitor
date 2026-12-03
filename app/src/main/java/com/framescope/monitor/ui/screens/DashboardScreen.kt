@@ -100,6 +100,8 @@ fun DashboardScreen(
     bottomPadding: Dp = Space.xl,
     onRequestScreenRecord: () -> Unit = {}
 ) {
+    val monitoring by container.engine.monitoring.collectAsState()
+    val helperStatus by container.daemonClient.connection.collectAsState()
     val saveStatus by container.engine.recordingSaveStatus.collectAsState()
     val fps by container.engine.fps.collectAsState()
     val system by container.engine.system.collectAsState()
@@ -177,11 +179,11 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (selfForeground) {
-                            "Standby — open an app or game to measure"
-                        } else {
-                            foreground?.let { "Monitoring $it" }
-                                ?: "Waiting for a foreground app"
+                        text = when {
+                            !measuring -> "Monitoring disabled"
+                            !monitoring -> "Monitoring idle"
+                            selfForeground -> "Standby · open an app or game to measure"
+                            else -> foreground?.let { "Monitoring $it" } ?: "Waiting for a foreground app"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -189,9 +191,10 @@ fun DashboardScreen(
                 }
                 StatusPill(
                     text = when {
-                        status.commandVerified -> "Verified"
-                        !status.permissionGranted -> "Permission needed"
+                        helperStatus == com.framescope.monitor.daemon.HelperConnection.CONNECTED -> "Helper connected"
+                        status.commandVerified -> "Shell verified"
                         !status.binderAvailable -> "Shizuku stopped"
+                        !status.permissionGranted -> "Permission needed"
                         status.state == AccessState.UNAVAILABLE -> "Connection error"
                         status.userServiceConnected -> "Verifying"
                         else -> "Connecting"
@@ -220,7 +223,7 @@ fun DashboardScreen(
                 item { CrashPanel(crash.orEmpty(), context) }
             }
 
-            if (status.state != AccessState.READY) {
+            if (status.state != AccessState.READY && helperStatus != com.framescope.monitor.daemon.HelperConnection.CONNECTED) {
                 // Shizuku only gates the readings that genuinely need a privileged shell.
                 // The native ones - battery, memory, refresh rate - keep working, so this
                 // is a note about what is missing rather than a blocker for everything.

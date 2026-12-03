@@ -82,6 +82,19 @@ class OverlayControllerLifecycleTest {
     }
 
     @Test
+    fun `revocation while running clears overlay demand and reports permission`() {
+        var stops = 0
+        val controller = OverlayController(context = RuntimeEnvironment.getApplication(),
+            onDisabled = { stops++ }, canDrawOverlays = { true }, startService = {}, stopService = {})
+        controller.start()
+        controller.serviceStopped(permissionRevoked = true)
+        controller.serviceStopped()
+        assertFalse(controller.running.value)
+        assertTrue(controller.permissionRequired.value)
+        assertEquals(1, stops)
+    }
+
+    @Test
     fun `a start refused by the ROM is not reported as running`() {
         var enabled = 0
         val controller = OverlayController(

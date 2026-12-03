@@ -79,7 +79,8 @@ class OverlayController(
      * a game is running. In both cases the state and the measurement must stop
      * with the window, or the app keeps polling for a pill nobody can see.
      */
-    internal fun serviceStopped() {
+    internal fun serviceStopped(permissionRevoked: Boolean = false) {
+        if (permissionRevoked) _permissionRequired.value = true
         if (!_running.value) return
         _running.value = false
         onDisabled()

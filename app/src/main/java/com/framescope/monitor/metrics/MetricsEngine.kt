@@ -37,7 +37,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -245,7 +245,9 @@ class MetricsEngine(
                         launch { cpuLoop() }
                         daemonClient?.let { client ->
                             launch {
-                                combine(settings.daemonPort.flow, settings.daemonToken.flow, ::Pair)
+                                // Activation publishes the port first, then its new token.
+                                settings.daemonToken.flow.map { settings.daemonPort.value to it }
+                                    .distinctUntilChanged()
                                     .collectLatest credentials@{ (port, token) ->
                                         if (port !in 1024..65535 || token.length < 32) return@credentials
                                         client.start(port, token)
@@ -264,6 +266,10 @@ class MetricsEngine(
                     lastDaemonFrameTimestamp = null
                     fpsSampler.reset()
                     systemSampler.resetDeltas()
+                    _cpuPercent.value = null
+                    _privileged.value = SystemMetrics()
+                    basicSample = null
+                    publishSystem()
                     _fps.value = FpsState()
                     _foregroundApp.value = null
                     _screenForegroundApp.value = null
@@ -292,8 +298,16 @@ class MetricsEngine(
     private suspend fun cpuLoop() {
         while (currentCoroutineContext().isActive) {
             try {
+                if (daemonFrame?.cpuPercent != null) {
+                    if (_cpuPercent.value != null) {
+                        _cpuPercent.value = null
+                        systemSampler.resetFastCpuDelta()
+                    }
+                    delay(CPU_INTERVAL_MS)
+                    continue
+                }
                 kotlinx.coroutines.withTimeoutOrNull(CPU_LOOP_TIMEOUT_MS) {
-                    if (daemonFrame?.cpuPercent == null) systemSampler.sampleCpu() else null
+                    systemSampler.sampleCpu()
                 }?.let {
                     _cpuPercent.value = it
                     historyBuffer.addCpu(SystemClock.elapsedRealtime(), it)

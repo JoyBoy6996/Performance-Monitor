@@ -30,6 +30,25 @@ class FrameCoverageTrackerTest {
         assertNull(tracker.snapshot(1_040_000_000L).frameLow1Fps)
     }
 
+    @Test fun unknownCutoffSuppressesFrameLowEvenWithFullObservedDuration() {
+        val tracker = FrameCoverageTracker()
+        tracker.append(batch(1001, List(100) { 10L }), 1, 1001)
+        val coverage = tracker.snapshot(1000, cutoffConfirmed = false)
+        assertEquals(false, coverage.cutoffConfirmed)
+        assertEquals(1000L, coverage.coveredNs)
+        assertNull(coverage.frameLow1Fps)
+    }
+
+    @Test fun overlappingEpochsDoNotInflateCoveredTime() {
+        val tracker = FrameCoverageTracker()
+        tracker.append(batch(101, List(10) { 10L }), 1, 161)
+        tracker.append(batch(161, List(12) { 10L }, epoch = 2), 1, 161)
+        val coverage = tracker.snapshot(160)
+        assertEquals(160L, coverage.coveredNs)
+        assertEquals(16, tracker.intervals.size)
+        assertEquals(1, coverage.discontinuities)
+    }
+
     @Test fun mixedEpochsAreIneligible() {
         val tracker = FrameCoverageTracker()
         tracker.append(batch(501, List(50) { 10L }), 1, 1001)

@@ -134,6 +134,35 @@ jobs:
           find app/build/outputs/apk -type f -name '*.apk' -exec sha256sum {} + > baseline-results/apk-sha256.txt || true
           cat baseline-results/apk-sha256.txt
           exit "$failed"
+      - name: Inspect APK packaging and signatures
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p baseline-results
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          debug=app/build/outputs/apk/debug/app-debug.apk
+          release=app/build/outputs/apk/release/app-release-unsigned.apk
+          for entry in "debug:$debug" "release:$release"; do
+            variant=${entry%%:*}
+            apk=${entry#*:}
+            if [[ ! -f "$apk" ]]; then continue; fi
+            unzip -tq "$apk" > "baseline-results/$variant-apk-integrity.txt"
+            unzip -Z1 "$apk" > "baseline-results/$variant-apk-entries.txt"
+            "$tools/aapt2" dump badging "$apk" > "baseline-results/$variant-badging.txt"
+            "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > "baseline-results/$variant-manifest.txt"
+          done
+          if [[ -f "$debug" ]]; then
+            "$tools/apksigner" verify --verbose "$debug" > baseline-results/debug-signing.txt 2>&1
+          fi
+          if [[ -f "$release" ]]; then
+            if "$tools/apksigner" verify --verbose "$release" > baseline-results/release-signing.txt 2>&1; then
+              echo "Unexpected signed release in unsigned verification" >&2
+              exit 1
+            fi
+            test -s app/build/outputs/mapping/release/mapping.txt
+            grep -F 'com.qstats.fpsmonitor.daemon.QstatsDaemonMain -> com.qstats.fpsmonitor.daemon.QstatsDaemonMain:' app/build/outputs/mapping/release/mapping.txt
+            grep -F 'com.framescope.monitor.shell.IShizukuService -> com.framescope.monitor.shell.IShizukuService:' app/build/outputs/mapping/release/mapping.txt
+          fi
       - name: Upload baseline evidence
         if: always()
         uses: actions/upload-artifact@v5

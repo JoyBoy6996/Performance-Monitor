@@ -469,7 +469,7 @@ class OverlayService : Service() {
         }
     }
 
-    private fun attachTouchAndWindow(layout: LinearLayout, settings: AppSettings) {
+    private fun attachTouchAndWindow(layout: ClickableOverlayLayout, settings: AppSettings) {
         val (availableWidth, availableHeight) = usableSize()
         val windowWidth = overlayWidthPx()
         layout.setOnClickListener { handleOverlayTap(settings) }

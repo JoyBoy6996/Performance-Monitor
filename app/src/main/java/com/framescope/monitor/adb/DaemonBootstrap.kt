@@ -155,7 +155,7 @@ class DaemonBootstrap(
 
     private suspend fun verifyDaemon(port: Int, token: String) {
         var lastFailure = "No telemetry frame received"
-        repeat(3) {
+        repeat(6) { attempt ->
             currentCoroutineContext().ensureActive()
             val ready = runCatching {
                 Socket().use { socket ->
@@ -178,7 +178,7 @@ class DaemonBootstrap(
                 }
             }.onFailure { lastFailure = it.message ?: it.javaClass.simpleName }.getOrDefault(false)
             if (ready) return
-            delay(250)
+            if (attempt < 5) delay(350)
         }
         error("Helper connection failed on port $port: $lastFailure")
     }

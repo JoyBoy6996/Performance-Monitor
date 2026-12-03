@@ -179,6 +179,48 @@ class PhaseTwoSessionTest {
         }
     }
 
+    @Test fun malformedSettingsAreReportedSeparatelyFromCommittedSessions() {
+        runBlocking {
+            val store = SessionStore(context)
+            val settings = AppSettings(context)
+            val result = Backup.import(
+                """{"version":1,"sessions":[{"id":"good"}],"settings":{"measurement_enabled":{"t":"b","v":123}}}""",
+                store, settings
+            )
+            assertEquals(1, result.committed.inserted)
+            assertEquals(Backup.SettingsRestore.FAILED, result.settings)
+        }
+    }
+
+    @Test fun upgradeFromSchema15PreservesAnExistingSessionAndAddsRecovery() {
+        runBlocking {
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use { db ->
+                db.execSQL("""
+                    CREATE TABLE session_records (
+                        id TEXT PRIMARY KEY, app_package TEXT, app_label TEXT, started_at INTEGER,
+                        duration_ms INTEGER, avg_fps REAL, min_fps REAL, max_fps REAL, low1_percent REAL,
+                        low5_percent REAL, smoothness REAL, jank_frames INTEGER, total_frames INTEGER,
+                        avg_frame_time_ms REAL, max_frame_time_ms REAL, longest_frame_ms REAL, drop_seconds INTEGER,
+                        fps_series TEXT, cpu_series TEXT, temp_series TEXT, battery_series TEXT, frame_time_series TEXT,
+                        segments TEXT, frame_coverage TEXT, frame_intervals_ns TEXT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE TABLE session_samples (id INTEGER PRIMARY KEY, session_id TEXT)")
+                db.execSQL("INSERT INTO session_records (id, app_package, app_label, started_at, duration_ms, fps_series) VALUES ('old', 'game', 'Game', 1, 1234, '[60]')")
+                db.version = 15
+            }
+            val existing = SessionStore(context).sessions.value.single()
+            assertEquals("old", existing.id)
+            assertEquals(1234L, existing.durationMs)
+            assertEquals(listOf(60f), existing.fpsSeries)
+            assertFalse(existing.interrupted)
+            context.openOrCreateDatabase("framescope_sessions.db", Context.MODE_PRIVATE, null).use {
+                assertEquals(17, it.version)
+                assertTrue(it.rawQuery("SELECT * FROM session_checkpoints", null).use { cursor -> cursor.count == 0 })
+            }
+        }
+    }
+
     @Test fun retentionSkipsIncomingRowsWithoutDeletingExistingHistory() {
         runBlocking {
             val store = SessionStore(context)

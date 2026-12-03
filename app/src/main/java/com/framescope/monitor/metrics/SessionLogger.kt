@@ -3,6 +3,7 @@ package com.framescope.monitor.metrics
 import com.framescope.monitor.core.CapChange
 import com.framescope.monitor.core.CpuGroupMetric
 import com.framescope.monitor.core.FpsState
+import com.framescope.monitor.core.ShellLogs
 import com.framescope.monitor.core.LiveStats
 import com.framescope.monitor.core.MAX_BATTERY_TEMP_C
 import com.framescope.monitor.core.SessionDeviceInfo

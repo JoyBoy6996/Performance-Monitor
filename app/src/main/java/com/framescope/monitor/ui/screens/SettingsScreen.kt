@@ -593,7 +593,7 @@ fun SettingsScreen(
             Panel {
                 Text("Activate with Shizuku", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Start Shizuku and grant Qstats access once to launch an independent monitoring helper. Activate again after reboot or if Android stops the helper.",
+                    "Start Shizuku and grant Qstats access to launch the monitoring helper. You can stop Shizuku after activation. Activate again after reboot or if Android stops the helper.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 FilledTonalButton(
@@ -608,6 +608,9 @@ fun SettingsScreen(
                     Text("The saved helper needs reactivation. Use Shizuku or Wireless ADB to create a verified connection.")
                 } else if (connection == HelperConnection.AUTHENTICATION_FAILED) {
                     Text("Activate again. Grant Shizuku access or re-pair Wireless ADB if Android rejects its key.")
+                }
+                if (telemetryRunning && connection == HelperConnection.REACTIVATION_REQUIRED) {
+                    Text("Start Shizuku and activate monitoring again, or reactivate using Wireless ADB.")
                 }
                 if (daemonMessage.isNotBlank()) Text(daemonMessage)
             }

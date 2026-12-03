@@ -38,7 +38,7 @@ internal object DaemonProtocol {
         val offered = reader.readBoundedLine(MAX_COMMAND_LENGTH, System.nanoTime() + 2_000_000_000L)
             ?: throw IOException("Helper identity proof missing")
         if (!MessageDigest.isEqual(proof(token, nonce)!!.toByteArray(Charsets.US_ASCII),
-                offered.toByteArray(Charsets.US_ASCII))) throw IOException("Helper identity proof failed")
+                offered.toByteArray(Charsets.US_ASCII))) throw DaemonIdentityException()
     }
 
     fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
@@ -182,3 +182,5 @@ internal fun BufferedReader.readBoundedLine(limit: Int, deadlineNs: Long? = null
         }
     }
 }
+
+internal class DaemonIdentityException : IOException("Helper identity proof rejected")

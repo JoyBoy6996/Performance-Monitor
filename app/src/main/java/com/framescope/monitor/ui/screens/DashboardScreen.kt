@@ -1,4 +1,5 @@
 package com.framescope.monitor.ui.screens
+import com.framescope.monitor.daemon.HelperConnection
 import com.framescope.monitor.core.measurementLabel
 import com.framescope.monitor.core.positiveMeasurementText
 
@@ -191,8 +192,9 @@ fun DashboardScreen(
                 }
                 StatusPill(
                     text = when {
-                        helperStatus == com.framescope.monitor.daemon.HelperConnection.CONNECTED -> "Helper connected"
+                        helperStatus == HelperConnection.CONNECTED -> "Helper connected"
                         status.commandVerified -> "Shell verified"
+                        helperStatus == HelperConnection.CONNECTING || helperStatus == HelperConnection.RECONNECTING -> "Connecting to helper"
                         !status.binderAvailable -> "Shizuku stopped"
                         !status.permissionGranted -> "Permission needed"
                         status.state == AccessState.UNAVAILABLE -> "Connection error"
@@ -223,7 +225,18 @@ fun DashboardScreen(
                 item { CrashPanel(crash.orEmpty(), context) }
             }
 
-            if (status.state != AccessState.READY && helperStatus != com.framescope.monitor.daemon.HelperConnection.CONNECTED) {
+            if (monitoring && measuring &&
+                (helperStatus == HelperConnection.REACTIVATION_REQUIRED ||
+                    helperStatus == HelperConnection.AUTHENTICATION_FAILED)
+            ) {
+                item {
+                    AccessBanner(
+                        title = helperStatus.label,
+                        detail = "Open Settings to activate monitoring with Shizuku or Wireless ADB. Other measurement sources can still be used when available.",
+                        onOpenSettings = onOpenSettings
+                    )
+                }
+            } else if (status.state != AccessState.READY && helperStatus == HelperConnection.IDLE) {
                 // Shizuku only gates the readings that genuinely need a privileged shell.
                 // The native ones - battery, memory, refresh rate - keep working, so this
                 // is a note about what is missing rather than a blocker for everything.

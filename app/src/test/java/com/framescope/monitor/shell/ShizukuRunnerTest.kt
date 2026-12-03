@@ -10,6 +10,19 @@ import android.os.IBinder
 import android.os.RemoteException
 import android.os.TransactionTooLargeException
 import androidx.test.core.app.ApplicationProvider
+import com.framescope.monitor.core.AppSettings
+import com.framescope.monitor.daemon.DaemonFrame
+import com.framescope.monitor.daemon.DaemonMetricsClient
+import com.framescope.monitor.daemon.DaemonServer
+import com.framescope.monitor.daemon.HelperConnection
+import com.framescope.monitor.daemon.TelemetrySource
+import com.framescope.monitor.metrics.MetricsEngine
+import com.framescope.monitor.metrics.MonitoringDemand
+import com.framescope.monitor.metrics.SessionStore
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -724,6 +737,67 @@ class ShizukuRunnerTest {
         assertNull(platform.permissionListener)
         assertNull(platform.binderReceivedListener)
         assertNull(platform.binderDeadListener)
+    }
+
+    @Test
+    fun authenticatedTelemetryOutlivesShizukuAndReconnectsUntilTheHelperDies() = runBlocking {
+        val platform = FakeShizukuPlatform()
+        val runner = createLifecycleRunner(platform) { connection, _ ->
+            connect(connection, MockShizukuService())
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = AppSettings(context)
+        val hub = ShellHub(runner)
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val port = ServerSocket(0, 1, loopback).use { it.localPort }
+        val token = "a".repeat(64)
+        settings.saveDaemonConnection(port, token)
+        val samples = AtomicInteger()
+        val server = DaemonServer(port, token, telemetry = object : TelemetrySource {
+            override fun collect() = DaemonFrame(
+                timestampMs = System.currentTimeMillis(),
+                foregroundPackage = "com.example.game",
+                fps = 60f,
+                gpuPercent = (30 + samples.get() % 10).toFloat(),
+                layer = "game surface",
+                presentationEndNs = System.nanoTime(),
+                capturedElapsedMs = android.os.SystemClock.elapsedRealtime()
+            ).also { samples.incrementAndGet() }
+        }, intervalMs = 25)
+        val client = DaemonMetricsClient()
+        val engine = MetricsEngine(hub, settings, SessionStore(context), client)
+        try {
+            server.start()
+            awaitCondition { runner.connectionState.value == ShizukuRunner.ConnectionState.READY }
+            // Overlay and background recording drive the same engine demand.
+            engine.start(MutableStateFlow(MonitoringDemand.of(true, false, true, true)))
+            awaitCondition { engine.fps.value.valid && engine.system.value.gpuPercent != null }
+
+            platform.binderAvailable = false
+            platform.binderDeadListener?.onBinderDead()
+            assertEquals(ShizukuRunner.ConnectionState.NOT_RUNNING, runner.connectionState.value)
+            val sequence = client.frame.value!!.sequence
+            awaitCondition { (client.frame.value?.sequence ?: 0) > sequence }
+            assertTrue(engine.fps.value.valid)
+            assertNotNull(engine.system.value.gpuPercent)
+
+            engine.stop()
+            awaitCondition { client.connection.value == HelperConnection.IDLE }
+            engine.start(MutableStateFlow(MonitoringDemand.of(true, true, false, false)))
+            awaitCondition { (client.frame.value?.sequence ?: 0) > sequence }
+            assertEquals(ShizukuRunner.ConnectionState.NOT_RUNNING, runner.connectionState.value)
+
+            server.stop()
+            awaitCondition { client.connection.value == HelperConnection.REACTIVATION_REQUIRED }
+            assertFalse(client.connected.value)
+            assertNull(client.frame.value)
+            assertEquals(token, settings.daemonToken.value)
+        } finally {
+            engine.stop()
+            awaitCondition { client.connection.value == HelperConnection.IDLE }
+            hub.cleanup()
+            server.stop()
+        }
     }
 
     @Test

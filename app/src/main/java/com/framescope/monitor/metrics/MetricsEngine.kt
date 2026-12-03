@@ -122,6 +122,7 @@ class MetricsEngine(
     fun debugFrameLogText(): String = fpsSampler.debugFrameLogText()
     private val systemSampler = SystemSampler(hub)
     private val sessionLogger = SessionLogger(store)
+    val recordingSaveStatus = sessionLogger.saveStatus
 
     var androidContext: Context? = null
         set(value) {

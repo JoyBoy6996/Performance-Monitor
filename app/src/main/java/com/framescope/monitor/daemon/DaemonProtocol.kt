@@ -1,5 +1,11 @@
 package com.framescope.monitor.daemon
 
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.IOException
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,6 +18,35 @@ import org.json.JSONObject
 internal object DaemonProtocol {
     const val HEALTH_AUTH_PREFIX = "HEALTH_AUTH "
     const val VERSION = 2
+    const val PROVE_PREFIX = "PROVE "
+    const val MAX_COMMAND_LENGTH = 128
+    const val MAX_FRAME_LENGTH = 64 * 1024
+    private val NONCE = Regex("[0-9a-f]{64}")
+
+    fun proof(token: String, nonce: String): String? {
+        if (!NONCE.matches(nonce)) return null
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(token.toByteArray(Charsets.US_ASCII), "HmacSHA256"))
+        return hex(mac.doFinal("framescope-helper-v2:$nonce".toByteArray(Charsets.US_ASCII)))
+    }
+
+    fun verifyPeer(reader: BufferedReader, writer: BufferedWriter, token: String) {
+        val nonce = DaemonLaunch.newToken()
+        writer.write(PROVE_PREFIX + nonce)
+        writer.newLine()
+        writer.flush()
+        val offered = reader.readBoundedLine(MAX_COMMAND_LENGTH) ?: throw IOException("Helper identity proof missing")
+        if (!MessageDigest.isEqual(proof(token, nonce)!!.toByteArray(Charsets.US_ASCII),
+                offered.toByteArray(Charsets.US_ASCII))) throw IOException("Helper identity proof failed")
+    }
+
+    fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+        for (byte in bytes) {
+            append("0123456789abcdef"[(byte.toInt() ushr 4) and 15])
+            append("0123456789abcdef"[byte.toInt() and 15])
+        }
+    }
+
     const val AUTH_PREFIX = "AUTH "
     const val OK = "OK"
     const val ERROR = "ERR"
@@ -47,6 +82,7 @@ internal object DaemonProtocol {
     }.toString()
 
     fun decode(line: String): DaemonFrame? = runCatching {
+        if (line.length > MAX_FRAME_LENGTH) return@runCatching null
         val obj = JSONObject(line)
         DaemonFrame(
             frameIntervalsNs = obj.optJSONArray("intervals_ns")?.let { values ->
@@ -125,6 +161,23 @@ internal object DaemonProtocol {
         val array = optJSONArray(key) ?: return emptyList()
         return (0 until array.length()).map { index ->
             if (array.isNull(index)) null else array.optInt(index, -1).takeIf { it > 0 }
+        }
+    }
+}
+
+
+/** Reject oversized or unterminated protocol lines before parsing or allocating a full frame. */
+internal fun BufferedReader.readBoundedLine(limit: Int, deadlineNs: Long? = null): String? {
+    val line = StringBuilder(minOf(limit, 128))
+    while (true) {
+        if (deadlineNs != null && System.nanoTime() >= deadlineNs) throw IOException("Protocol read timed out")
+        when (val value = read()) {
+            -1 -> if (line.isEmpty()) return null else throw IOException("Unterminated protocol line")
+            10 -> return line.toString().removeSuffix("\r")
+            else -> {
+                if (line.length >= limit) throw IOException("Protocol message too long")
+                line.append(value.toChar())
+            }
         }
     }
 }

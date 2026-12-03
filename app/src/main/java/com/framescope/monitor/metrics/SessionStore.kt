@@ -458,7 +458,7 @@ class SessionStore(context: Context) {
         put("avgCurrentMa", record.avgCurrentMa.finiteOrNull()?.toDouble() ?: JSONObject.NULL)
         put("voltageMv", record.voltageMv ?: JSONObject.NULL)
         put("batteryCycles", record.batteryCycles ?: JSONObject.NULL)
-        put("shellLogs", record.shellLogs)
+        put("shellLogs", com.framescope.monitor.core.ShellLogs.redact(record.shellLogs))
         put("note", record.note)
         put("displayHz", record.displayHz.finiteOrNull()?.toDouble() ?: JSONObject.NULL)
         put("device", JSONObject().apply {
@@ -549,7 +549,7 @@ class SessionStore(context: Context) {
             batteryCycles = if (o.isNull("batteryCycles")) null else {
                 o.optInt("batteryCycles").takeIf { it >= 0 }
             },
-            shellLogs = o.optString("shellLogs"),
+            shellLogs = com.framescope.monitor.core.ShellLogs.redact(o.optString("shellLogs")),
             note = o.optString("note"),
             displayHz = if (o.isNull("displayHz")) null else {
                 o.optDouble("displayHz").toFloat().finiteOrNull()

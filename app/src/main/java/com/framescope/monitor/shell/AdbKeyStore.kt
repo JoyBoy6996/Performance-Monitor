@@ -132,7 +132,7 @@ class AdbKeyStore(
      */
     fun publicKeyFingerprint(): String {
         val digest = MessageDigest.getInstance("MD5").digest(ensure().public.encoded)
-        return digest.joinToString(":") { byte -> "%02X".format(byte) }
+        return digest.joinToString(":") { byte -> String.format(java.util.Locale.ROOT, "%02X", byte) }
     }
 
     /**

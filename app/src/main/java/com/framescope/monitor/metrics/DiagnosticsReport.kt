@@ -127,7 +127,7 @@ object DiagnosticsReport {
             sb.appendLine()
         }
 
-        return sb.toString().trimEnd()
+        return com.framescope.monitor.core.ShellLogs.redact(sb.toString()).trimEnd()
     }
 
     /** The short name of a frame rate provider. */

@@ -250,7 +250,7 @@ class MetricsEngine(
                                     .distinctUntilChanged()
                                     .collectLatest credentials@{ (port, token) ->
                                         if (port !in 1024..65535 || token.length < 32) return@credentials
-                                        client.start(port, token)
+                                        client.start(port, token, settings.daemonRequiresProof.value)
                                         try {
                                             kotlinx.coroutines.awaitCancellation()
                                         } finally {

@@ -62,7 +62,23 @@ class Pref<T> internal constructor(
 /** All app settings, backed by SharedPreferences. */
 class AppSettings(context: Context) {
 
-    private val sp = context.getSharedPreferences("framescope", Context.MODE_PRIVATE)
+    private val sp = context.getSharedPreferences(PORTABLE_PREFS, Context.MODE_PRIVATE)
+    private val local = context.getSharedPreferences("framescope_device", Context.MODE_PRIVATE).also { device ->
+        // Commit the local copy before removing legacy values. If upgrading is
+        // interrupted, a completed copy wins on retry.
+        val values = sp.all
+        if (LOCAL_KEYS.any(values::containsKey)) {
+            val write = device.edit()
+            LOCAL_KEYS.filterNot(device::contains).forEach { key ->
+                when (val value = values[key]) {
+                    is Boolean -> write.putBoolean(key, value)
+                    is Int -> if (key == "daemon_port" && value in 1024..65535) write.putInt(key, value)
+                    is String -> if (key == "daemon_token" && TOKEN.matches(value)) write.putString(key, value)
+                }
+            }
+            if (write.commit()) removeLegacyConnectionSettings(sp)
+        }
+    }
 
     /**
      * The master switch for the measurement.
@@ -78,15 +94,24 @@ class AppSettings(context: Context) {
      * The setup is a one-time thing: the phone remembers the key, so the app
      * must not ask for the setup again after the first success.
      */
-    val setupCompleted = Pref(sp, "setup_completed", false)
+    val setupCompleted = Pref(local, "setup_completed", false)
 
     /**
      * The phone stays paired to Qstats' own ADB key after the first Wireless
      * Debugging setup. A reboot only needs "Start Daemon", never a new pairing.
      */
-    val daemonPaired = Pref(sp, "daemon_paired", false)
-    val daemonPort = Pref(sp, "daemon_port", 27910)
-    val daemonToken = Pref(sp, "daemon_token", "")
+    val daemonPaired = Pref(local, "daemon_paired", false)
+    val daemonPort = Pref(local, "daemon_port", 27910)
+    val daemonToken = Pref(local, "daemon_token", "")
+    internal val daemonRequiresProof = Pref(local, "daemon_requires_proof", false)
+
+    internal fun saveDaemonConnection(port: Int, token: String) {
+        check(local.edit().putInt("daemon_port", port).putString("daemon_token", token)
+            .putBoolean("daemon_requires_proof", true).commit()) { "Helper credentials could not be saved" }
+        daemonPort.reload()
+        daemonRequiresProof.reload()
+        daemonToken.reload()
+    }
 
     val overlayEnabled = Pref(sp, "overlay_enabled", false)
     val overlayStyle = Pref(sp, "overlay_style", OverlayStyle.CLASSIC.name)
@@ -139,7 +164,9 @@ class AppSettings(context: Context) {
      */
     fun exportAll(): JSONObject {
         val out = JSONObject()
+        val portableKeys = allPrefs().mapTo(hashSetOf()) { it.key }
         sp.all.forEach { (key, value) ->
+            if (key !in portableKeys) return@forEach
             val entry = JSONObject()
             when (value) {
                 is Boolean -> { entry.put("t", "b"); entry.put("v", value) }
@@ -206,7 +233,19 @@ class AppSettings(context: Context) {
         protectBankApps, protectedApps,
         dashboardCards, dashboardGraphs,
         fpsThreshold, sampleIntervalMs, monitorWhileBackground,
-        measurementEnabled, setupCompleted,
+        measurementEnabled,
         themeMode, dynamicColor
     )
+
+    companion object {
+        internal const val PORTABLE_PREFS = "framescope"
+        private val LOCAL_KEYS = listOf("setup_completed", "daemon_paired", "daemon_port", "daemon_token", "daemon_requires_proof")
+        private val TOKEN = Regex("[0-9a-fA-F]{64}")
+
+        internal fun removeLegacyConnectionSettings(prefs: SharedPreferences) {
+            val editor = prefs.edit()
+            LOCAL_KEYS.forEach(editor::remove)
+            editor.commit()
+        }
+    }
 }

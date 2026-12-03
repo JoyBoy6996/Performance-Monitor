@@ -14,7 +14,7 @@ class PairReplyReceiver : BroadcastReceiver() {
             ?.toString()
             ?.trim()
             .orEmpty()
-        if (code.length != 6 || code.any { !it.isDigit() }) return
+        if (code.length != 6 || code.any { it !in '0'..'9' }) return
         (context.applicationContext as? com.framescope.monitor.FrameScopeApp)
             ?.container?.daemon?.pairWithCode(code)
     }

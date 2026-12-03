@@ -947,7 +947,7 @@ class SessionLogger(
             shellLogs = buildString {
                 if (initialShellLog.isNotBlank()) appendLine(initialShellLog)
                 if (shellLogs.isNotBlank()) appendLine(shellLogs.trim())
-            }.trimEnd(),
+            }.trimEnd().let(ShellLogs::redact),
             displayHz = displayHzSeen
         )
 
